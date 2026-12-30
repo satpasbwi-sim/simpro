@@ -107,6 +107,46 @@ function buildCekUrl(noUjian) {
   return `${dir}index.html?mode=pemohon&cek=${encodeURIComponent(noUjian)}`;
 }
 
+// -------------------- RESET OTOMATIS HARIAN PUKUL 16.00 WIB --------------------
+function getSessionCutoffWibMs() {
+  const WIB_OFFSET = 7 * 60 * 60 * 1000;
+  const nowUtc = Date.now();
+  const wibNow = new Date(nowUtc + WIB_OFFSET);
+  const today16WibUtc = Date.UTC(
+    wibNow.getUTCFullYear(),
+    wibNow.getUTCMonth(),
+    wibNow.getUTCDate(),
+    16 - 7, 0, 0, 0
+  );
+  return nowUtc >= today16WibUtc ? today16WibUtc : (today16WibUtc - 24 * 60 * 60 * 1000);
+}
+
+function purgeExpiredDailyRecords(notify = false) {
+  const cutoffMs = getSessionCutoffWibMs();
+  const before = records.length;
+  records = records.filter((r) => {
+    const refIso = r.waktuApprove || r.waktuDaftar;
+    const ts = refIso ? new Date(refIso).getTime() : 0;
+    return ts >= cutoffMs;
+  });
+  if (records.length !== before) {
+    saveLocal();
+    if (activeRecordNo && !records.some((r) => r.noUjian === activeRecordNo)) {
+      activeRecordNo = null;
+      const formCard = document.getElementById('formPenilaianCard');
+      if (formCard) formCard.style.display = 'none';
+    }
+    const cekOut = document.getElementById('cekHasilOutput');
+    if (cekOut && records.length === 0) cekOut.innerHTML = '';
+    renderAll();
+    if (notify) {
+      showToast('Data tampilan PWA direset otomatis (pukul 16.00 WIB). Seluruh data tetap tersimpan di Google Sheets.');
+    }
+    return true;
+  }
+  return false;
+}
+
 // -------------------- STORAGE & SYNC --------------------
 function loadLocal() {
   try {
@@ -119,15 +159,11 @@ function loadLocal() {
 
   try {
     const savedRecords = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
-    if (Array.isArray(savedRecords)) {
-      records = savedRecords;
-    } else {
-      records = createDemoRecords();
-      saveLocal();
-    }
+    records = Array.isArray(savedRecords) ? savedRecords : [];
   } catch (e) {
     records = [];
   }
+  purgeExpiredDailyRecords(false);
 }
 
 function saveLocal() {
@@ -259,11 +295,24 @@ async function syncPullAll(silent = false) {
     const res = await fetch(`${settings.gasUrl}?action=list`);
     const json = await res.json();
     if (json && json.ok && Array.isArray(json.records)) {
+      const cutoffMs = getSessionCutoffWibMs();
       const localMap = new Map(records.map((r) => [r.noUjian.toUpperCase(), r]));
-      const mergedMap = new Map(localMap);
+      const mergedMap = new Map();
+      // Pertahankan data lokal yang masih dalam sesi aktif (belum lewat 16.00 WIB)
+      for (const loc of records) {
+        const refIso = loc.waktuApprove || loc.waktuDaftar;
+        const ts = refIso ? new Date(refIso).getTime() : 0;
+        if (ts >= cutoffMs) {
+          mergedMap.set(loc.noUjian.toUpperCase(), loc);
+        }
+      }
+      // Gabungkan data sesi aktif dari Google Sheets
       for (const srv of json.records) {
         const key = String(srv.noUjian || '').toUpperCase();
         if (!key) continue;
+        const refIso = srv.waktuApprove || srv.waktuDaftar;
+        const ts = refIso ? new Date(refIso).getTime() : 0;
+        if (ts < cutoffMs) continue;
         const prev = localMap.get(key);
         mergedMap.set(key, {
           ...srv,
@@ -1464,6 +1513,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const el = document.getElementById('tvClock');
     if (el) el.textContent = new Date().toLocaleTimeString('id-ID');
   }, 1000);
+
+  // Cek auto-reset harian tepat pukul 16.00 WIB setiap 30 detik
+  setInterval(() => {
+    purgeExpiredDailyRecords(true);
+  }, 30000);
 
   setInterval(() => {
     const tvActive = document.getElementById('tab-monitor').classList.contains('active');

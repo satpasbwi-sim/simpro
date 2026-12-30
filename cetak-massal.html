@@ -267,7 +267,7 @@
       msg.className = 'alert alert-info';
       msg.textContent = 'Mengambil data live terbaru dari Google Sheets...';
       try {
-        const res = await fetch(`${GAS_URL}?action=list`);
+        const res = await fetch(`${GAS_URL}?action=list&scope=all`);
         const json = await res.json();
         if (json && json.ok && Array.isArray(json.records)) {
           allRecords = json.records;

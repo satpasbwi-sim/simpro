@@ -315,9 +315,23 @@ function getPrintLinks_(ss) {
   return { R2: mk(shR2.getSheetId()), R4: mk(shR4.getSheetId()) };
 }
 
+function getSessionCutoffWibMs_() {
+  const WIB_OFFSET = 7 * 60 * 60 * 1000;
+  const nowUtc = Date.now();
+  const wibNow = new Date(nowUtc + WIB_OFFSET);
+  const today16WibUtc = Date.UTC(
+    wibNow.getUTCFullYear(),
+    wibNow.getUTCMonth(),
+    wibNow.getUTCDate(),
+    16 - 7, 0, 0, 0
+  );
+  return nowUtc >= today16WibUtc ? today16WibUtc : (today16WibUtc - 24 * 60 * 60 * 1000);
+}
+
 function doGet(e) {
   try {
     const action = (e && e.parameter && e.parameter.action) || 'list';
+    const scope = (e && e.parameter && e.parameter.scope) || 'session';
     const ss = getTargetSpreadsheet_();
     const sh = getOrCreateDataSheet_();
     const printLinks = getPrintLinks_(ss);
@@ -326,18 +340,21 @@ function doGet(e) {
       return jsonOut_({ ok: true, records: [], spreadsheetUrl: ss.getUrl(), printLinks: printLinks });
     }
 
-    const records = [];
+    const cutoffMs = getSessionCutoffWibMs_();
+    const allRecords = [];
     for (let i = 1; i < values.length; i++) {
       const r = values[i];
       if (!r[0]) continue;
-      records.push({
+      const waktuDaftarIso = r[6] ? new Date(r[6]).toISOString() : '';
+      const waktuApproveIso = r[16] ? new Date(r[16]).toISOString() : '';
+      allRecords.push({
         noUjian: String(r[0]),
         nama: String(r[1] || ''),
         golongan: String(r[2] || 'C'),
         kategori: String(r[3] || 'R2'),
         permohonan: String(r[4] || 'SIM Baru'),
         hp: String(r[5] || ''),
-        waktuDaftar: r[6] ? new Date(r[6]).toISOString() : '',
+        waktuDaftar: waktuDaftarIso,
         status: String(r[7] || 'MENUNGGU'),
         kesalahan: String(r[9] || '').trim()
           ? String(r[9]).split(',').map((s) => s.trim()).filter(Boolean)
@@ -348,20 +365,29 @@ function doGet(e) {
         penguji1Nrp: String(r[13] || ''),
         penguji2Nama: String(r[14] || ''),
         penguji2Nrp: String(r[15] || ''),
-        waktuApprove: r[16] ? new Date(r[16]).toISOString() : '',
+        waktuApprove: waktuApproveIso,
         kodeVerifikasi: String(r[18] || '')
       });
     }
 
+    const activeRecords = allRecords.filter((rec) => {
+      const refIso = rec.waktuApprove || rec.waktuDaftar;
+      const ts = refIso ? new Date(refIso).getTime() : 0;
+      return ts >= cutoffMs;
+    });
+
     if (action === 'lookup' && e.parameter.noUjian) {
       const target = String(e.parameter.noUjian).trim().toUpperCase();
-      const found = records.find((x) => x.noUjian.toUpperCase() === target) || null;
+      const pool = scope === 'all' ? allRecords : activeRecords;
+      const found = pool.find((x) => x.noUjian.toUpperCase() === target) || null;
       return jsonOut_({ ok: true, record: found, printLinks: printLinks });
     }
 
+    const resultList = (scope === 'all' ? allRecords : activeRecords).reverse();
     return jsonOut_({
       ok: true,
-      records: records.reverse(),
+      records: resultList,
+      sessionCutoffWib: new Date(cutoffMs).toISOString(),
       spreadsheetUrl: ss.getUrl(),
       printLinks: printLinks
     });
