@@ -153,7 +153,7 @@
         <div class="card">
           <div class="card-title">
             <span id="antreanTitle">Cari Peserta &amp; Daftar Antrean Uji Praktik</span>
-            <div class="btn-group">
+            <div class="btn-group" id="pengujiHeaderActions">
               <div class="filter-pills" id="kategoriFilterPills">
                 <button type="button" class="filter-pill active" data-kat="ALL">Semua</button>
                 <button type="button" class="filter-pill" data-kat="R2">🏍️ R2</button>
@@ -328,7 +328,10 @@
           <a class="btn btn-gold btn-sm" href="./qr-pemohon.html" style="text-decoration:none;">📱 Tampilan QR Code Pemohon</a>
           <a class="btn btn-primary btn-sm" href="./penguji-r2.html" style="text-decoration:none;">🏍️ SIMPRO R2 (Aiptu Bakhrul Ilmi, S.H.)</a>
           <a class="btn btn-primary btn-sm" href="./penguji-r4.html" style="text-decoration:none; background:#4c1d95;">🚗 SIMPRO R4 (Aipda Sri Hadi Utomo, S.H.)</a>
-          <a class="btn btn-outline btn-sm" href="https://docs.google.com/document/d/1Ck7OoaoVMtl5GSXWNnQVh6ZIcxmtJaYusBgHdYYa55w/edit" target="_blank" rel="noopener" style="text-decoration:none;">📄 Edit Template A5 di Google Drive</a>
+          <a class="btn btn-success btn-sm" href="https://docs.google.com/spreadsheets/d/1HSrAo0-XVYBCbj3-N2qeMj0bRU8bA5vHMTGpW4n9h60/edit#gid=1136716056" target="_blank" rel="noopener" style="text-decoration:none;">📊 Sheet Cetak A5 R2</a>
+          <a class="btn btn-success btn-sm" href="https://docs.google.com/spreadsheets/d/1HSrAo0-XVYBCbj3-N2qeMj0bRU8bA5vHMTGpW4n9h60/edit#gid=165622112" target="_blank" rel="noopener" style="text-decoration:none; background:#0f766e;">📊 Sheet Cetak A5 R4</a>
+          <a class="btn btn-outline btn-sm" href="https://docs.google.com/document/d/1Z2gE8kJPncgCuZtPwe7KNY4X4t-9XCVdNJA4fpcidlo/edit" target="_blank" rel="noopener" style="text-decoration:none;">📄 Template Docs R2</a>
+          <a class="btn btn-outline btn-sm" href="https://docs.google.com/document/d/1wRRqRul8DYzcKXNDQSfDoKb_gmi_zmvAgKP2d5LeHGk/edit" target="_blank" rel="noopener" style="text-decoration:none;">📄 Template Docs R4</a>
           <a class="btn btn-outline btn-sm" href="https://drive.google.com/drive/folders/18HEgZi1EHv2IJSELIJINFzUPIdimqsZ7" target="_blank" rel="noopener" style="text-decoration:none;">📁 Folder Drive SIMPRO</a>
         </div>
       </div>
@@ -478,10 +481,11 @@
   <div class="modal-backdrop no-print" id="a5Modal" role="dialog" aria-modal="true" aria-label="Pratinjau Cetak Kertas A5">
     <div class="modal-dialog">
       <div class="modal-bar">
-        <strong>📄 Pratinjau Lembar Hasil (Ukuran Kertas A5 • 148 × 210 mm)</strong>
+        <strong id="a5ModalTitle">📄 Pratinjau Lembar Hasil (Kertas A5 • 148 × 210 mm)</strong>
         <div class="btn-group">
-          <button type="button" class="btn btn-gold btn-sm" id="btnPrintFromModal">🖨️ Cetak / Simpan PDF A5</button>
-          <a class="btn btn-outline btn-sm" href="https://docs.google.com/document/d/1Ck7OoaoVMtl5GSXWNnQVh6ZIcxmtJaYusBgHdYYa55w/edit" target="_blank" rel="noopener" style="background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.3); text-decoration:none;">✏️ Template Drive</a>
+          <button type="button" class="btn btn-gold btn-sm" id="btnPrintFromModal">🖨️ Cetak A5 (PWA)</button>
+          <a class="btn btn-success btn-sm" id="btnPrintGsheetPdf" href="#" target="_blank" rel="noopener" style="text-decoration:none;">📊 Cetak PDF GSheet (A5)</a>
+          <a class="btn btn-outline btn-sm" id="btnOpenGsheetTab" href="#" target="_blank" rel="noopener" style="background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.3); text-decoration:none;">✏️ Buka Sheet Cetak</a>
           <button type="button" class="btn btn-outline btn-sm" id="btnCloseA5Modal" style="background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.3);">✕ Tutup</button>
         </div>
       </div>

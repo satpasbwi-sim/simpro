@@ -22,6 +22,17 @@ const DEFAULT_SETTINGS = {
   lastPenguji2Nrp: ''
 };
 
+const GSHEET_PRINT_URLS = {
+  R2: {
+    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/1HSrAo0-XVYBCbj3-N2qeMj0bRU8bA5vHMTGpW4n9h60/edit#gid=1136716056',
+    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/1HSrAo0-XVYBCbj3-N2qeMj0bRU8bA5vHMTGpW4n9h60/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=1136716056'
+  },
+  R4: {
+    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/1HSrAo0-XVYBCbj3-N2qeMj0bRU8bA5vHMTGpW4n9h60/edit#gid=165622112',
+    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/1HSrAo0-XVYBCbj3-N2qeMj0bRU8bA5vHMTGpW4n9h60/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=165622112'
+  }
+};
+
 let records = [];
 let settings = { ...DEFAULT_SETTINGS };
 let pengujiUnlocked = false;
@@ -213,11 +224,12 @@ function updateSyncIndicator(state, label) {
   }
 }
 
-async function syncPushRecord(rec) {
-  if (!settings.gasUrl) return false;
+async function syncPushRecord(rec, preparePrint = false) {
+  if (!settings.gasUrl) return null;
   try {
     const payload = {
       action: 'upsert',
+      preparePrint: !!preparePrint,
       record: { ...rec, ttd1: '', ttd2: '' }
     };
     const res = await fetch(settings.gasUrl, {
@@ -228,13 +240,13 @@ async function syncPushRecord(rec) {
     const json = await res.json();
     if (json && json.ok) {
       updateSyncIndicator('online', 'Terhubung Google Sheets');
-      return true;
+      return json;
     }
   } catch (err) {
     console.warn('Sync push gagal:', err);
     updateSyncIndicator('offline');
   }
-  return false;
+  return null;
 }
 
 async function syncPullAll(silent = false) {
@@ -423,6 +435,8 @@ function applyModeAndPopups() {
 
     if (isR2) {
       setKategoriFilter('R2');
+      const hdrActions = document.getElementById('pengujiHeaderActions');
+      if (hdrActions) hdrActions.style.display = 'none';
       document.getElementById('brandLogo').src = './icon-r2.svg';
       document.getElementById('headerAppTitle').textContent = 'SIMPRO R2';
       document.getElementById('navBtnPenguji').innerHTML = '🏍️ Penilaian Penguji R2 <span class="nav-badge" id="badgeAntrean">0</span>';
@@ -432,6 +446,8 @@ function applyModeAndPopups() {
       document.getElementById('pengujiPopupTitle').textContent = 'SIMPRO R2 • Penilaian Penguji';
     } else if (isR4) {
       setKategoriFilter('R4');
+      const hdrActions = document.getElementById('pengujiHeaderActions');
+      if (hdrActions) hdrActions.style.display = 'none';
       document.getElementById('brandLogo').src = './icon-r4.svg';
       document.getElementById('headerAppTitle').textContent = 'SIMPRO R4';
       document.getElementById('navBtnPenguji').innerHTML = '🚗 Penilaian Penguji R4 <span class="nav-badge" id="badgeAntrean">0</span>';
@@ -893,37 +909,75 @@ async function simpanApproval(andPrint = false) {
 
   saveLocal();
   renderAll();
-  syncPushRecord(updated);
-  showToast(`Hasil ${updated.noUjian} (${status}) telah di-approve & disimpan!`);
+  const pushRes = await syncPushRecord(updated, andPrint);
+  showToast(
+    pushRes && pushRes.printInfo
+      ? `Hasil ${updated.noUjian} (${status}) tersimpan & siap dicetak di sheet ${pushRes.printInfo.sheetName}!`
+      : `Hasil ${updated.noUjian} (${status}) telah di-approve & disimpan!`
+  );
 
   if (andPrint) {
-    cetakA5(updated.noUjian);
+    cetakA5(updated.noUjian, pushRes && pushRes.printInfo ? pushRes.printInfo : null);
   }
 }
 
-// -------------------- CETAK & PRATINJAU KERTAS A5 --------------------
+// -------------------- CETAK & PRATINJAU KERTAS A5 (TERPISAH R2 & R4) --------------------
 function buildA5SheetHtml(rec) {
   const info = getGolonganInfo(rec.golongan);
+  const isR2 = rec.kategori === 'R2';
   const cekUrl = buildCekUrl(rec.noUjian);
   const isLulus = rec.status === 'LULUS';
+  const codeSet = new Set(rec.kesalahan || []);
   const kesalahanObjs = (rec.kesalahan || []).map((k) => findKesalahanByKode(k)).filter(Boolean);
   const batasUlang = !isLulus ? hitungBatasUjianUlang(rec.waktuApprove || rec.waktuDaftar) : null;
 
-  const tableRows = isLulus
-    ? `<tr><td colspan="3" style="text-align:center; font-style:italic;">Nihil — Peserta tidak melakukan kesalahan pada seluruh materi ujian praktik.</td></tr>`
-    : kesalahanObjs
-        .map(
-          (k) => `
+  const hasAny = (arr) => arr.some((c) => codeSet.has(c));
+  const materiChecks = isR2
+    ? [
+        { nama: 'Uji Pengereman / Keseimbangan (30 km/jam, Kaki Kiri & Tengok Kanan Belakang)', fail: hasAny(['R2-01', 'R2-02', 'R2-03', 'R2-04', 'RD-01', 'RD-02']) },
+        { nama: 'Uji U-Turn Menghindari Hambatan (Kaki Tetap di Footstep)', fail: hasAny(['R2-05', 'R2-06', 'RD-03']) },
+        { nama: 'Uji Tikungan Kombinasi / Lintasan Huruf S', fail: hasAny(['R2-07', 'R2-08']) },
+        { nama: 'Uji Rem Menghindar (Sesuai Isyarat Arah & Konfirmasi Keselamatan)', fail: hasAny(['R2-09', 'R2-10', 'R2-11', 'RD-04']) }
+      ]
+    : [
+        { nama: 'Keselamatan Wajib (Sabuk Keselamatan / Seatbelt)', fail: hasAny(['R4-01', 'RDI-01']) },
+        { nama: 'Uji Maju & Mundur Jalur Sempit (Mundur Wajib Lewat Kaca Spion)', fail: hasAny(['R4-02', 'R4-03', 'R4-04', 'RDI-02', 'RDI-03']) },
+        { nama: 'Uji Slalom / Zig-Zag Maju & Mundur', fail: hasAny(['R4-05', 'R4-06']) },
+        { nama: 'Uji Parkir Seri & Parkir Paralel', fail: hasAny(['R4-07', 'R4-08', 'R4-09', 'RDI-04']) },
+        { nama: 'Uji Berhenti di Tanjakan & Turunan 15° (Tanpa Mundur / Mati Mesin)', fail: hasAny(['R4-10', 'R4-11', 'R4-12', 'R4-13', 'RDI-05', 'RDI-06']) }
+      ];
+
+  const materiRows = materiChecks
+    .map(
+      (m, i) => `
+      <tr>
+        <td style="width:7%; text-align:center;">${i + 1}</td>
+        <td>${escapeHtml(m.nama)}</td>
+        <td style="width:22%; text-align:center; font-weight:700; color:${m.fail ? '#991b1b' : '#15803d'};">${m.fail ? 'TIDAK LULUS' : 'LULUS'}</td>
+      </tr>`
+    )
+    .join('');
+
+  const detailErrors = isLulus
+    ? `<div class="a5-note" style="font-style:italic; text-align:center;">Nihil — Peserta tidak melakukan kesalahan pada seluruh materi ujian praktik ${isR2 ? 'R2' : 'R4'}.</div>`
+    : `<table class="a5-table">
+        <thead>
           <tr>
-            <td style="width:14%; text-align:center;"><strong>${escapeHtml(k.kode)}</strong></td>
-            <td style="width:30%;">${escapeHtml(k.materi.replace(/^\d+\.\s*/, ''))}</td>
-            <td>${escapeHtml(k.teks)}</td>
-          </tr>`
-        )
-        .join('');
+            <th style="width:14%; text-align:center;">Kode</th>
+            <th>Rincian Kesalahan yang Dilanggar</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${kesalahanObjs
+            .map(
+              (k) => `<tr><td style="text-align:center;"><strong>${escapeHtml(k.kode)}</strong></td><td>${escapeHtml(k.teks)}</td></tr>`
+            )
+            .join('')}
+        </tbody>
+      </table>`;
 
   const tindakLanjut = isLulus
-    ? `<strong>Keterangan:</strong> Peserta dinyatakan <strong>LULUS</strong> Uji Praktik ${escapeHtml(info.nama)} dan berhak melanjutkan ke tahapan penerbitan/pencetakan SIM sesuai ketentuan Perpol No. 5 Tahun 2021 jo. Perpol No. 2 Tahun 2023.`
+    ? `<strong>Keterangan:</strong> Peserta dinyatakan <strong>LULUS</strong> Uji Praktik ${escapeHtml(info.nama)} (${isR2 ? 'R2' : 'R4'}) dan berhak melanjutkan ke tahapan penerbitan/pencetakan SIM sesuai ketentuan Perpol No. 5/2021 jo. Perpol No. 2/2023.`
     : `<strong>Kesempatan Ujian Ulang:</strong> Sesuai Pasal 19 ayat (4) Perpol No. 5/2021 &amp; Kep/105/VIII/2023 Huruf M, peserta diberi kesempatan ujian ulang maks. <strong>2 (dua) kali</strong> dalam <strong>14 hari kerja</strong> (batas s.d. <strong>${escapeHtml(formatDateID(batasUlang))}</strong>).`;
 
   return `
@@ -936,7 +990,7 @@ function buildA5SheetHtml(rec) {
         </div>
 
         <div class="a5-title">
-          <h2>${escapeHtml(settings.judulA5 || DEFAULT_SETTINGS.judulA5)}</h2>
+          <h2>${escapeHtml(settings.judulA5 || DEFAULT_SETTINGS.judulA5)} — ${isR2 ? 'RODA 2 (R2)' : 'RODA 4 (R4)'}</h2>
           <small>Dasar: Perpol No. 5/2021 jo. Perpol No. 2/2023 &amp; Kep Kakorlantas Polri No. Kep/105/VIII/2023</small>
         </div>
 
@@ -962,19 +1016,21 @@ function buildA5SheetHtml(rec) {
         </table>
 
         <div class="a5-status-box ${isLulus ? 'lulus' : 'tidak'}">
-          HASIL UJIAN PRAKTIK: ${escapeHtml(rec.status)}
+          HASIL UJIAN PRAKTIK ${isR2 ? 'R2' : 'R4'}: ${escapeHtml(rec.status)}
         </div>
 
         <table class="a5-table">
           <thead>
             <tr>
-              <th style="text-align:center;">Kode</th>
-              <th>Materi Uji</th>
-              <th>Rincian Kesalahan yang Dilanggar</th>
+              <th style="text-align:center;">No</th>
+              <th>${isR2 ? 'Materi Uji Sirkuit Roda 2 (R2)' : 'Materi Uji Lapangan Roda 4 (R4)'}</th>
+              <th style="text-align:center;">Status</th>
             </tr>
           </thead>
-          <tbody>${tableRows}</tbody>
+          <tbody>${materiRows}</tbody>
         </table>
+
+        ${detailErrors}
 
         ${rec.catatan ? `<div class="a5-note"><strong>Catatan Penguji:</strong> ${escapeHtml(rec.catatan)}</div>` : ''}
 
@@ -985,7 +1041,7 @@ function buildA5SheetHtml(rec) {
 
       <div class="a5-footer-grid">
         <div class="a5-sig-col">
-          <div>Disetujui / Penguji I,</div>
+          <div>Disetujui / Penguji Praktik ${isR2 ? 'R2' : 'R4'},</div>
           ${rec.ttd1 ? `<img class="a5-sig-img" src="${rec.ttd1}" alt="TTD Penguji 1" />` : '<div class="a5-sig-space"></div>'}
           <div style="font-weight:700; text-decoration:underline;">${escapeHtml(rec.penguji1Nama || '..........................')}</div>
           <div>${rec.penguji1Nrp ? 'NRP ' + escapeHtml(rec.penguji1Nrp) : ''}</div>
@@ -1007,13 +1063,32 @@ function buildA5SheetHtml(rec) {
   `;
 }
 
-function cetakA5(noUjian) {
+async function cetakA5(noUjian, preloadedPrintInfo = null) {
   const rec = records.find((r) => r.noUjian.toUpperCase() === noUjian.toUpperCase());
   if (!rec) return;
+  const kat = rec.kategori === 'R4' ? 'R4' : 'R2';
   const html = buildA5SheetHtml(rec);
   document.getElementById('printArea').innerHTML = html;
   document.getElementById('a5PreviewContent').innerHTML = html;
+  document.getElementById('a5ModalTitle').textContent = `📄 Pratinjau Hasil ${kat} (Kertas A5 • 148 × 210 mm)`;
+
+  const fallbackLinks = GSHEET_PRINT_URLS[kat];
+  const pdfBtn = document.getElementById('btnPrintGsheetPdf');
+  const tabBtn = document.getElementById('btnOpenGsheetTab');
+  pdfBtn.href = (preloadedPrintInfo && preloadedPrintInfo.pdfPrintUrl) || fallbackLinks.pdfPrintUrl;
+  tabBtn.href = (preloadedPrintInfo && preloadedPrintInfo.sheetTabUrl) || fallbackLinks.sheetTabUrl;
+  tabBtn.textContent = `✏️ Buka Sheet Cetak_${kat}`;
+
   document.getElementById('a5Modal').classList.add('open');
+
+  // Pastikan sheet Cetak_A5_R2 / Cetak_A5_R4 di Google Sheets terisi data peserta ini jika dipanggil dari tabel
+  if (!preloadedPrintInfo && settings.gasUrl) {
+    const res = await syncPushRecord(rec, true);
+    if (res && res.printInfo) {
+      pdfBtn.href = res.printInfo.pdfPrintUrl;
+      tabBtn.href = res.printInfo.sheetTabUrl;
+    }
+  }
 }
 
 // -------------------- WHATSAPP SHARE --------------------
@@ -1332,7 +1407,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   setInterval(() => {
     const tvActive = document.getElementById('tab-monitor').classList.contains('active');
-    if (tvActive && settings.gasUrl) syncPullAll(true);
+    const pengujiActive = document.getElementById('tab-penguji').classList.contains('active') && !activeRecordNo;
+    if ((tvActive || pengujiActive) && settings.gasUrl) syncPullAll(true);
   }, 15000);
 
   document.getElementById('btnFullscreenTv').addEventListener('click', () => {
