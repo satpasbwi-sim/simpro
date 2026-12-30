@@ -137,15 +137,16 @@ body {
   background: transparent;
   color: var(--muted);
   font-weight: 700;
-  font-size: 0.88rem;
-  padding: 10px 15px;
+  font-size: 0.85rem;
+  padding: 9px 13px;
   border-radius: 10px;
   cursor: pointer;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   transition: all 0.15s ease;
+  flex-shrink: 0;
 }
 
 .nav-btn:hover {
@@ -364,8 +365,31 @@ input:focus, select:focus, textarea:focus {
 .badge-lulus { background: var(--green-bg); color: var(--green); }
 .badge-tidak { background: var(--red-bg); color: var(--red); }
 .badge-menunggu { background: var(--amber-bg); color: var(--amber); }
+.badge-tidak-hadir { background: #e2e8f0; color: #334155; }
 .badge-r2 { background: #dbeafe; color: #1e40af; }
 .badge-r4 { background: #ede9fe; color: #5b21b6; }
+
+.privacy-note {
+  margin-top: 10px;
+  font-size: 0.76rem;
+  color: var(--muted);
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  line-height: 1.4;
+}
+
+.live-status-box.tidak-hadir {
+  background: #f1f5f9;
+  border-color: #475569;
+  color: #334155;
+}
+
+.result-hero.tidak-hadir {
+  background: linear-gradient(135deg, #334155, #475569);
+  color: #fff;
+}
 
 /* Stat Cards */
 .stat-card {
@@ -749,6 +773,12 @@ tr:hover td {
   line-height: 1;
   padding: 0;
   flex-shrink: 0;
+}
+
+.choice-icon svg {
+  width: 24px;
+  height: 24px;
+  display: block;
 }
 
 .choice-btn strong {

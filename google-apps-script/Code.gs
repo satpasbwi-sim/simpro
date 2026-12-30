@@ -1,8 +1,13 @@
 /**
  * Google Apps Script — Backend Sinkronisasi Real-Time PWA SIMPRO <-> Google Sheets
- * Dilengkapi Sheet Cetak A5 Terpisah:
- * - Cetak_A5_R2 (Penguji R2: AIPTU BAKHRUL ILMI, S.H.)
- * - Cetak_A5_R4 (Penguji R4: AIPDA SRI HADI UTOMO, S.H.)
+ * Satpas Polresta Banyuwangi - Pokja Praktik SIM
+ * Hardened Version (v2.0):
+ * - LockService concurrency protection (anti-race condition)
+ * - Server-side PIN & revocable session token auth (ScriptProperties)
+ * - Pemisahan aksi publik (register, lookup, publicConfig) vs petugas (assess, list, saveSettings, preparePrint)
+ * - Anti-overwrite No_Ujian, anti formula-injection, preservasi angka nol depan (No WA/NRP/No Ujian)
+ * - Timestamp standar WIB (+07:00), audit Log Perubahan, dukungan tab Hari Libur (14 hari kerja)
+ * - Mapping kolom dinamis berbasis nama header & proteksi tab Cetak A5 (tanpa sh.clear())
  */
 
 const TARGET_SPREADSHEET_ID = '13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE';
@@ -10,292 +15,70 @@ const SHEET_DATA = 'Data Uji Praktik';
 const SHEET_DATA_ALT = 'Data_Uji_Praktik';
 const SHEET_CETAK_R2 = 'Cetak A5 R2';
 const SHEET_CETAK_R4 = 'Cetak A5 R4';
+const SHEET_LOG = 'Log Perubahan';
+const SHEET_LIBUR = 'Hari Libur';
 
-function getTargetSpreadsheet_() {
-  return SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
-}
+const PROP_PIN = 'SIMPRO_ADMIN_PIN';
+const PROP_SETTINGS = 'SIMPRO_SETTINGS_JSON';
+const PROP_TOKENS = 'SIMPRO_TOKENS_JSON';
+const PROP_LOGIN_FAIL = 'SIMPRO_LOGIN_FAIL_JSON';
+const PROP_LAST_RESET = 'LAST_PRINT_RESET_KEY';
+
+const DEFAULT_PIN = '1234';
+const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 hari (tetap aktif saat refresh, dicabut saat Kunci / ganti PIN)
+const MAX_ACTIVE_TOKENS = 25;
+
+const DEFAULT_SETTINGS = {
+  kopBaris1: '',
+  namaSatpas: 'Satpas Polresta Banyuwangi - Pokja Praktik SIM',
+  alamatSatpas: 'Jl. Brawijaya No. 21 Banyuwangi • SIMPRO (Sistem Penilaian Praktik SIM Online)',
+  judulA5: 'LEMBAR HASIL UJIAN PRAKTIK SIM',
+  pengujiR2Default: 'AIPTU BAKHRUL ILMI, S.H.',
+  pengujiR2Nrp: '',
+  pengujiR4Default: 'AIPDA SRI HADI UTOMO, S.H.',
+  pengujiR4Nrp: ''
+};
+
+const GOLONGAN_KATEGORI = {
+  'C': 'R2',
+  'CI': 'R2',
+  'CII': 'R2',
+  'D': 'R2',
+  'A': 'R4',
+  'A_UMUM': 'R4',
+  'BI': 'R4',
+  'BI_UMUM': 'R4',
+  'BII': 'R4',
+  'BII_UMUM': 'R4',
+  'DI': 'R4'
+};
 
 const HEADERS = [
   'No_Ujian',
-  'Nama_Pemohon',
-  'Golongan_SIM',
-  'Kategori_R2_R4',
-  'Jenis_Permohonan',
-  'No_WA',
-  'Waktu_Daftar',
-  'Status_Hasil',
-  'Jumlah_Kesalahan',
-  'Kode_Kesalahan',
-  'Sertakan_Ruas_Jalan',
-  'Catatan_Penguji',
-  'Penguji_I',
-  'NRP_Penguji_I',
-  'Penguji_II',
-  'NRP_Penguji_II',
-  'Waktu_Approve',
-  'Batas_Ujian_Ulang_14HK',
-  'Kode_Verifikasi'
+  'Nama Pemohon',
+  'Golongan SIM',
+  'Kategori R2/R4',
+  'Jenis Permohonan',
+  'No WA',
+  'Waktu Daftar',
+  'Status Hasil',
+  'Jumlah Kesalahan',
+  'Kode Kesalahan',
+  'Sertakan Ruas Jalan',
+  'Catatan Penguji',
+  'Penguji I',
+  'NRP Penguji I',
+  'Penguji II',
+  'NRP Penguji II',
+  'Waktu Approve',
+  'Batas Ujian Ulang 14 HK',
+  'Kode Verifikasi'
 ];
 
-const RUBRIK_MAP = {
-  'R2-01': 'Menyentuh / menjatuhkan patok atau sensor elektronik pada lintasan pengereman',
-  'R2-02': 'Mengangkat / menurunkan kaki dari footstep saat kendaraan berjalan',
-  'R2-03': 'Kecepatan tidak mencapai 30 km/jam atau gagal pengereman kombinasi tepat di garis stop',
-  'R2-04': 'Tidak menurunkan kaki kiri dan/atau tidak menengok kepala ke kanan belakang saat berhenti & akan jalan',
-  'R2-05': 'Menyentuh / menjatuhkan patok atau keluar garis marka saat berbalik arah (U-Turn)',
-  'R2-06': 'Mengangkat / menurunkan kaki dari footstep saat melakukan U-Turn',
-  'R2-07': 'Menyentuh / menjatuhkan patok atau melampaui batas marka pada tikungan kombinasi (S)',
-  'R2-08': 'Mengangkat / menurunkan kaki dari footstep saat melintasi tikungan kombinasi (S)',
-  'R2-09': 'Menyentuh / menjatuhkan patok saat manuver rem menghindar',
-  'R2-10': 'Salah memilih arah menghindar (tidak sesuai lampu isyarat / petunjuk arah)',
-  'R2-11': 'Gagal berhenti tepat di garis stop atau tidak menurunkan kaki kiri & menengok kanan belakang',
-  'R2-12': 'Tidak dapat menyelesaikan seluruh rangkaian materi ujian praktik sesuai ketentuan',
-  'R2-13': 'Mesin mati mendadak / kehilangan kendali / tidak mengenakan perlengkapan keselamatan uji',
-  'RD-01': 'Menyentuh / menjatuhkan patok pada uji pengereman/keseimbangan SIM D',
-  'RD-02': 'Gagal pengereman tepat di garis stop atau tidak konfirmasi keselamatan SIM D',
-  'RD-03': 'Menyentuh / menjatuhkan patok pada uji slalom / zig-zag SIM D',
-  'RD-04': 'Salah arah menghindar atau menyentuh patok pada uji reaksi rem menghindar SIM D',
-  'RD-05': 'Tidak menyelesaikan seluruh materi ujian praktik SIM D',
-  'R4-01': 'Tidak menggunakan sabuk keselamatan (seatbelt) sebelum menjalankan kendaraan uji',
-  'R4-02': 'Menyentuh / menjatuhkan patok / sensor elektronik pada jalur sempit (maju/mundur)',
-  'R4-03': 'Kepala menengok ke belakang saat mundur di jalur sempit (wajib lewat kaca spion)',
-  'R4-04': 'Posisi bumper tidak sejajar / melewati garis batas start atau finish',
-  'R4-05': 'Menyentuh / menjatuhkan patok saat slalom / zig-zag maju atau mundur',
-  'R4-06': 'Tidak berhenti di garis stop / garis start atau keluar dari alur zig-zag',
-  'R4-07': 'Menyentuh / menjatuhkan patok pada area Parkir Seri atau Parkir Paralel',
-  'R4-08': 'Parkir Seri melebihi batas gerakan (lebih dari 1x mundur masuk / 1x maju keluar)',
-  'R4-09': 'Parkir Paralel melebihi batas gerakan (lebih dari 1x mundur + 1x maju masuk/keluar)',
-  'R4-10': 'Kendaraan bergerak mundur atau mati mesin saat jalan kembali di tanjakan',
-  'R4-11': 'Melewati / melanggar marka garis stop di tanjakan, jalan datar atas, atau turunan',
-  'R4-12': 'Tidak melaksanakan prosedur berhenti (rem kaki, rem tangan, netralkan transmisi)',
-  'R4-13': 'Tidak dapat menyelesaikan seluruh materi ujian praktik sesuai ketentuan',
-  'RDI-01': 'Tidak menggunakan sabuk keselamatan sebelum menjalankan kendaraan uji SIM DI',
-  'RDI-02': 'Menyentuh / menjatuhkan patok pada jalur sempit SIM DI',
-  'RDI-03': 'Menengok kepala ke belakang saat mundur di jalur sempit SIM DI',
-  'RDI-04': 'Menyentuh patok atau melebihi batas gerakan pada parkir seri/paralel SIM DI',
-  'RDI-05': 'Kendaraan mundur / mati mesin di tanjakan atau melanggar prosedur garis stop SIM DI',
-  'RDI-06': 'Tidak menyelesaikan seluruh materi ujian praktik SIM DI',
-  'RJ-01': 'Kesalahan mengemudi di jalan ramai / berbelok / melewati persimpangan (mix traffic)',
-  'RJ-02': 'Tidak menjaga posisi aman di belakang kendaraan lambat',
-  'RJ-03': 'Mendahului kendaraan lain tidak dengan cara yang benar',
-  'RJ-04': 'Gagal berhenti di tempat yang telah ditentukan',
-  'RJ-05': 'Gagal memarkir sejajar trotoar atau menyentuh tepi trotoar',
-  'RJ-06': 'Keluar dari jalur lalu lintas saat memutar di jalan sepi',
-  'RJ-07': 'Melanggar peraturan, rambu lalu lintas, marka jalan, atau APILL',
-  'RJ-08': 'Tidak menjaga jarak aman saat mengikuti kendaraan lain',
-  'RJ-09': 'Salah menggunakan lajur saat mendahului atau tidak memberi kesempatan didahului',
-  'RJ-10': 'Perpindahan lajur / perubahan arah tidak sesuai etika dan ketentuan',
-  'RJ-11': 'Kurang pengamatan umum SIPDE saat menjalankan kendaraan'
-};
+const NO_UJIAN_REGEX = /^[A-Z0-9][A-Z0-9._-]{0,29}$/;
 
-function ensurePrintSheet_(ss, kategori) {
-  const isR2 = kategori === 'R2';
-  const name = isR2 ? SHEET_CETAK_R2 : SHEET_CETAK_R4;
-  let sh = ss.getSheetByName(name);
-  if (sh && sh.getLastRow() >= 20) return sh;
-
-  if (!sh) {
-    sh = ss.insertSheet(name);
-  } else {
-    sh.clear();
-  }
-
-  // Lebar kolom proporsional untuk kertas A5 Portrait (total ~560px)
-  sh.setColumnWidth(1, 38);   // A: No / label pendek
-  sh.setColumnWidth(2, 130);  // B: Label 1 / Materi
-  sh.setColumnWidth(3, 135);  // C: Nilai 1 / Materi
-  sh.setColumnWidth(4, 115);  // D: Label 2 / Status
-  sh.setColumnWidth(5, 140);  // E: Nilai 2 / QR
-
-  // Kop Instansi
-  sh.getRange('A1:E1').merge().setValue('KEPOLISIAN NEGARA REPUBLIK INDONESIA')
-    .setFontWeight('bold').setFontSize(10).setHorizontalAlignment('center');
-  sh.getRange('A2:E2').merge().setValue('Satpas Polresta Banyuwangi - Pokja Praktik SIM')
-    .setFontWeight('bold').setFontSize(12).setHorizontalAlignment('center').setBackground('#0B2545').setFontColor('#FFFFFF');
-  sh.getRange('A3:E3').merge().setValue('Jl. Brawijaya No. 21 Banyuwangi • SIMPRO (Sistem Penilaian Praktik SIM Online)')
-    .setFontSize(8.5).setHorizontalAlignment('center').setFontColor('#334155')
-    .setBorder(null, null, true, null, null, null, '#0B2545', SpreadsheetApp.BorderStyle.DOUBLE);
-
-  // Judul Dokumen
-  sh.getRange('A5:E5').merge()
-    .setValue(isR2 ? 'LEMBAR HASIL UJIAN PRAKTIK SIM — RODA 2 (R2)' : 'LEMBAR HASIL UJIAN PRAKTIK SIM — RODA 4 (R4)')
-    .setFontWeight('bold').setFontSize(11).setHorizontalAlignment('center').setFontColor('#0B2545');
-  sh.getRange('A6:E6').merge()
-    .setValue('Dasar: Perpol No. 5/2021 jo. Perpol No. 2/2023 & Kep Kakorlantas Polri No. Kep/105/VIII/2023')
-    .setFontSize(7.5).setHorizontalAlignment('center').setFontColor('#475569');
-
-  // Identitas Peserta (Baris 8-10)
-  const metaRows = [
-    ['No. Ujian', '', '-', 'Golongan SIM', '-'],
-    ['Nama Pemohon', '', '-', 'Tahap Ujian', '-'],
-    ['Tanggal / Jam', '', '-', 'Kode Verifikasi', '-']
-  ];
-  for (let i = 0; i < 3; i++) {
-    const r = 8 + i;
-    sh.getRange(r, 1, 1, 2).merge().setValue(metaRows[i][0]).setFontWeight('bold').setFontSize(9);
-    sh.getRange(r, 3).setValue(metaRows[i][2]).setFontSize(9);
-    sh.getRange(r, 4).setValue(metaRows[i][3]).setFontWeight('bold').setFontSize(9);
-    sh.getRange(r, 5).setValue(metaRows[i][4]).setFontSize(9);
-  }
-  sh.getRange('A8:E10').setBorder(true, true, true, true, true, true, '#CBD5E1', SpreadsheetApp.BorderStyle.SOLID);
-
-  // Kotak Status Hasil (Baris 12)
-  sh.getRange('A12:E12').merge()
-    .setValue('HASIL UJIAN PRAKTIK: MENUNGGU PENILAIAN')
-    .setFontWeight('bold').setFontSize(12).setHorizontalAlignment('center')
-    .setBackground('#FEF3C7').setFontColor('#92400E')
-    .setBorder(true, true, true, true, null, null, '#0B2545', SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
-  sh.setRowHeight(12, 32);
-
-  // Header Tabel Materi Uji (Baris 14)
-  sh.getRange('A14').setValue('No').setHorizontalAlignment('center');
-  sh.getRange('B14:D14').merge().setValue(isR2 ? 'Materi Uji Praktik Sirkuit Roda 2 (R2)' : 'Materi Uji Praktik Lapangan Roda 4 (R4)');
-  sh.getRange('E14').setValue('Status Materi').setHorizontalAlignment('center');
-  sh.getRange('A14:E14').setFontWeight('bold').setFontSize(8.5).setBackground('#E2E8F0').setFontColor('#0B2545')
-    .setBorder(true, true, true, true, true, true, '#334155', SpreadsheetApp.BorderStyle.SOLID);
-
-  const materiList = isR2
-    ? [
-        ['1', 'Uji Pengereman / Keseimbangan (Min. 30 km/jam, Kaki Kiri Turun & Tengok Kanan Belakang)'],
-        ['2', 'Uji U-Turn Menghindari Hambatan (Kaki Tetap di Footstep, Tanpa Sentuh Patok)'],
-        ['3', 'Uji Tikungan Kombinasi / Lintasan Huruf S (Kecepatan Stabil, Tanpa Sentuh Patok)'],
-        ['4', 'Uji Rem Menghindar (Sesuai Isyarat Arah, Berhenti Garis Stop & Konfirmasi Keselamatan)'],
-        ['5', 'Penyelesaian Seluruh Rangkaian & Keselamatan Berkendara R2']
-      ]
-    : [
-        ['1', 'Keselamatan Wajib (Penggunaan Sabuk Keselamatan / Seatbelt Sebelum Jalan)'],
-        ['2', 'Uji Maju & Mundur Jalur Sempit (Mundur Wajib Melihat Kaca Spion)'],
-        ['3', 'Uji Slalom / Zig-Zag Maju & Mundur (9 Patok + Start & Finish)'],
-        ['4', 'Uji Parkir Seri (1x Mundur, 1x Maju) & Parkir Paralel (1x Mundur + 1x Maju)'],
-        ['5', 'Uji Berhenti di Tanjakan & Turunan 15° (Rem Kaki, Rem Tangan, Netral, Tanpa Mundur/Mati Mesin)']
-      ];
-
-  for (let i = 0; i < materiList.length; i++) {
-    const r = 15 + i;
-    sh.getRange(r, 1).setValue(materiList[i][0]).setHorizontalAlignment('center').setFontSize(8.5);
-    sh.getRange(r, 2, 1, 3).merge().setValue(materiList[i][1]).setFontSize(8.5).setWrap(true);
-    sh.getRange(r, 5).setValue('-').setHorizontalAlignment('center').setFontWeight('bold').setFontSize(8.5);
-    sh.setRowHeight(r, 28);
-  }
-  sh.getRange('A15:E19').setBorder(true, true, true, true, true, true, '#94A3B8', SpreadsheetApp.BorderStyle.SOLID);
-
-  // Rincian Kesalahan & Catatan Penguji (Baris 21-24)
-  sh.getRange('A21:E21').merge().setValue('Rincian Kesalahan yang Dilanggar:').setFontWeight('bold').setFontSize(8.5).setBackground('#F8FAFC');
-  sh.getRange('A22:E22').merge().setValue('-').setFontSize(8.5).setWrap(true).setVerticalAlignment('top');
-  sh.setRowHeight(22, 54);
-  sh.getRange('A21:E22').setBorder(true, true, true, true, true, true, '#94A3B8', SpreadsheetApp.BorderStyle.SOLID);
-
-  sh.getRange('A23:E23').merge().setValue('Catatan Penguji: -').setFontSize(8.5).setWrap(true);
-  sh.setRowHeight(23, 28);
-  sh.getRange('A24:E24').merge().setValue('Keterangan Tindak Lanjut: -').setFontSize(8.2).setWrap(true).setBackground('#F8FAFC');
-  sh.setRowHeight(24, 34);
-  sh.getRange('A23:E24').setBorder(true, true, true, true, true, true, '#94A3B8', SpreadsheetApp.BorderStyle.SOLID);
-
-  // Blok Tanda Tangan Penguji I, Penguji II, & QR Code (Baris 26-30)
-  sh.getRange('A26:B26').merge().setValue(isR2 ? 'Disetujui / Penguji Praktik R2,' : 'Disetujui / Penguji Praktik R4,')
-    .setHorizontalAlignment('center').setFontSize(8.5);
-  sh.getRange('C26:D26').merge().setValue('Mengetahui / Penguji II,')
-    .setHorizontalAlignment('center').setFontSize(8.5);
-  sh.getRange('E26').setValue('QR Cek Hasil').setHorizontalAlignment('center').setFontSize(8).setFontWeight('bold');
-
-  sh.getRange('A27:B28').merge();
-  sh.getRange('C27:D28').merge();
-  sh.getRange('E27:E30').merge().setHorizontalAlignment('center').setVerticalAlignment('middle');
-  sh.setRowHeight(27, 30);
-  sh.setRowHeight(28, 30);
-
-  sh.getRange('A29:B29').merge().setValue(isR2 ? 'AIPTU BAKHRUL ILMI, S.H.' : 'AIPDA SRI HADI UTOMO, S.H.')
-    .setHorizontalAlignment('center').setFontWeight('bold').setFontLine('underline').setFontSize(8.5);
-  sh.getRange('C29:D29').merge().setValue('........................................')
-    .setHorizontalAlignment('center').setFontWeight('bold').setFontLine('underline').setFontSize(8.5);
-  sh.getRange('A30:B30').merge().setValue('').setHorizontalAlignment('center').setFontSize(8);
-  sh.getRange('C30:D30').merge().setValue('').setHorizontalAlignment('center').setFontSize(8);
-
-  sh.setHiddenGridlines(true);
-  return sh;
-}
-
-function findRowByText_(values, colIdx, prefix) {
-  const target = String(prefix).toLowerCase();
-  for (let i = 0; i < values.length; i++) {
-    const val = String(values[i][colIdx] || '').trim().toLowerCase();
-    if (val === target || val.indexOf(target) === 0) return i + 1;
-  }
-  return -1;
-}
-
-function populatePrintSheet_(ss, rec, batasUlang) {
-  const isR2 = String(rec.kategori || '').toUpperCase() === 'R2';
-  const sh = ensurePrintSheet_(ss, isR2 ? 'R2' : 'R4');
-
-  // Temukan baris "No. Ujian" lalu cukup perbarui sel dropdown (C7 di R2 / C8 di R4)
-  // agar seluruh rumus dinamis VLOOKUP / REGEXMATCH / QR Code tetap utuh!
-  const allVals = sh.getRange(1, 1, Math.max(sh.getLastRow(), 20), 5).getValues();
-  const rNoUjian = findRowByText_(allVals, 0, 'No. Ujian');
-  const rowMeta = rNoUjian > 0 ? rNoUjian : (isR2 ? 7 : 8);
-
-  sh.getRange(rowMeta, 3).setValue(rec.noUjian || '');
-  SpreadsheetApp.flush();
-
-  const ssId = ss.getId();
-  const gid = sh.getSheetId();
-  return {
-    sheetName: sh.getName(),
-    gid: gid,
-    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/' + ssId + '/edit#gid=' + gid,
-    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/' + ssId + '/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=' + gid
-  };
-}
-
-function setupAllTabs() {
-  const ss = getTargetSpreadsheet_();
-  if (!ss) throw new Error('Spreadsheet tujuan tidak ditemukan.');
-
-  let shData = ss.getSheetByName(SHEET_DATA) || ss.getSheetByName(SHEET_DATA_ALT);
-  if (!shData) {
-    const first = ss.getSheets()[0];
-    if (first && first.getLastRow() === 0) {
-      first.setName(SHEET_DATA);
-      shData = first;
-    } else {
-      shData = ss.insertSheet(SHEET_DATA);
-    }
-  }
-  if (shData.getLastRow() === 0) {
-    shData.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
-    shData.getRange(1, 1, 1, HEADERS.length)
-      .setBackground('#0B2545').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center').setWrap(true);
-    shData.setFrozenRows(1);
-    shData.setFrozenColumns(2);
-  }
-
-  ensurePrintSheet_(ss, 'R2');
-  ensurePrintSheet_(ss, 'R4');
-  return shData;
-}
-
-function getOrCreateDataSheet_() {
-  const ss = getTargetSpreadsheet_();
-  let sh = ss.getSheetByName(SHEET_DATA) || ss.getSheetByName(SHEET_DATA_ALT);
-  if (!sh || sh.getLastRow() === 0) {
-    sh = setupAllTabs();
-  } else {
-    ensurePrintSheet_(ss, 'R2');
-    ensurePrintSheet_(ss, 'R4');
-  }
-  return sh;
-}
-
-function hitung14HariKerja_(isoStr) {
-  if (!isoStr) return '';
-  const d = new Date(isoStr);
-  let added = 0;
-  while (added < 14) {
-    d.setDate(d.getDate() + 1);
-    const day = d.getDay();
-    if (day !== 0 && day !== 6) added++;
-  }
-  return Utilities.formatDate(d, Session.getScriptTimeZone() || 'Asia/Jakarta', 'yyyy-MM-dd');
+function getTargetSpreadsheet_() {
+  return SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
 }
 
 function jsonOut_(obj) {
@@ -303,16 +86,19 @@ function jsonOut_(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function getPrintLinks_(ss) {
-  const ssId = ss.getId();
-  const shR2 = ensurePrintSheet_(ss, 'R2');
-  const shR4 = ensurePrintSheet_(ss, 'R4');
-  const mk = (gid) => ({
-    gid: gid,
-    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/' + ssId + '/edit#gid=' + gid,
-    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/' + ssId + '/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=' + gid
-  });
-  return { R2: mk(shR2.getSheetId()), R4: mk(shR4.getSheetId()) };
+// ==================== TIMESTAMP & SANITASI ====================
+
+function formatWibIso_(dateInput) {
+  const d = dateInput ? new Date(dateInput) : new Date();
+  if (isNaN(d.getTime())) {
+    return Utilities.formatDate(new Date(), 'Asia/Jakarta', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+  }
+  return Utilities.formatDate(d, 'Asia/Jakarta', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+}
+
+function getWibDateKey_(dateInput) {
+  const d = dateInput ? new Date(dateInput) : new Date();
+  return Utilities.formatDate(d, 'Asia/Jakarta', 'yyyy-MM-dd');
 }
 
 function getSessionCutoffWibMs_() {
@@ -328,22 +114,352 @@ function getSessionCutoffWibMs_() {
   return nowUtc >= today16WibUtc ? today16WibUtc : (today16WibUtc - 24 * 60 * 60 * 1000);
 }
 
-function getWibDateKey_() {
-  const tz = 'Asia/Jakarta';
-  return Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+/**
+ * Cegah Formula Injection (=, +, -, @) dan lindungi nol depan / angka panjang
+ * dengan prefix apostrof (') agar Google Sheets menyimpannya sebagai Plain Text.
+ */
+function safeTextCell_(val, forcePlainText) {
+  const s = String(val == null ? '' : val).trim();
+  if (!s) return '';
+  if (forcePlainText || /^[=+\-@\t\r]/.test(s)) {
+    return "'" + s;
+  }
+  return s;
 }
 
+function normalizePhone_(raw) {
+  const digits = String(raw || '').replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  if (digits.indexOf('62') === 0) return '0' + digits.slice(2);
+  if (digits.indexOf('8') === 0) return '0' + digits;
+  return digits;
+}
+
+function normalizeHeaderKey_(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
+}
+
+function buildColumnMap_(headerRow) {
+  const map = {};
+  for (let i = 0; i < headerRow.length; i++) {
+    const k = normalizeHeaderKey_(headerRow[i]);
+    if (k) map[k] = i;
+  }
+  const pick = (keys, fallback) => {
+    for (let i = 0; i < keys.length; i++) {
+      if (map[keys[i]] !== undefined) return map[keys[i]];
+    }
+    return fallback;
+  };
+  return {
+    noUjian: pick(['no_ujian'], 0),
+    nama: pick(['nama_pemohon', 'nama'], 1),
+    golongan: pick(['golongan_sim', 'golongan'], 2),
+    kategori: pick(['kategori_r2_r4', 'kategori'], 3),
+    permohonan: pick(['jenis_permohonan', 'permohonan'], 4),
+    hp: pick(['no_wa', 'hp', 'no_hp'], 5),
+    waktuDaftar: pick(['waktu_daftar'], 6),
+    status: pick(['status_hasil', 'status'], 7),
+    jumlahKesalahan: pick(['jumlah_kesalahan'], 8),
+    kodeKesalahan: pick(['kode_kesalahan'], 9),
+    ruasJalan: pick(['sertakan_ruas_jalan'], 10),
+    catatan: pick(['catatan_penguji', 'catatan'], 11),
+    penguji1Nama: pick(['penguji_i', 'penguji_1'], 12),
+    penguji1Nrp: pick(['nrp_penguji_i', 'nrp_penguji_1'], 13),
+    penguji2Nama: pick(['penguji_ii', 'penguji_2'], 14),
+    penguji2Nrp: pick(['nrp_penguji_ii', 'nrp_penguji_2'], 15),
+    waktuApprove: pick(['waktu_approve'], 16),
+    batasUlang: pick(['batas_ujian_ulang_14_hk', 'batas_ujian_ulang_14hk'], 17),
+    kodeVerifikasi: pick(['kode_verifikasi'], 18),
+    totalCols: Math.max(headerRow.length, 19)
+  };
+}
+
+// ==================== AUTH & SETTINGS (ScriptProperties) ====================
+
+function getStoredPin_() {
+  const props = PropertiesService.getScriptProperties();
+  const pin = props.getProperty(PROP_PIN);
+  if (!pin) {
+    props.setProperty(PROP_PIN, DEFAULT_PIN);
+    return DEFAULT_PIN;
+  }
+  return pin;
+}
+
+function getStoredSettings_() {
+  const props = PropertiesService.getScriptProperties();
+  try {
+    const raw = props.getProperty(PROP_SETTINGS);
+    if (raw) {
+      return Object.assign({}, DEFAULT_SETTINGS, JSON.parse(raw));
+    }
+  } catch (e) {}
+  return Object.assign({}, DEFAULT_SETTINGS);
+}
+
+function getPublicSettings_() {
+  const s = getStoredSettings_();
+  return {
+    kopBaris1: s.kopBaris1 || '',
+    namaSatpas: s.namaSatpas || DEFAULT_SETTINGS.namaSatpas,
+    alamatSatpas: s.alamatSatpas || DEFAULT_SETTINGS.alamatSatpas,
+    judulA5: s.judulA5 || DEFAULT_SETTINGS.judulA5,
+    pengujiR2Default: s.pengujiR2Default || DEFAULT_SETTINGS.pengujiR2Default,
+    pengujiR4Default: s.pengujiR4Default || DEFAULT_SETTINGS.pengujiR4Default
+  };
+}
+
+function loadTokens_() {
+  const props = PropertiesService.getScriptProperties();
+  const now = Date.now();
+  let tokens = {};
+  try {
+    tokens = JSON.parse(props.getProperty(PROP_TOKENS) || '{}');
+  } catch (e) {
+    tokens = {};
+  }
+  const clean = {};
+  const entries = Object.keys(tokens)
+    .map((k) => ({ key: k, data: tokens[k] }))
+    .filter((item) => item.data && item.data.expiresAt > now)
+    .sort((a, b) => (b.data.createdAt || 0) - (a.data.createdAt || 0))
+    .slice(0, MAX_ACTIVE_TOKENS);
+  for (let i = 0; i < entries.length; i++) {
+    clean[entries[i].key] = entries[i].data;
+  }
+  return clean;
+}
+
+function saveTokens_(tokens) {
+  PropertiesService.getScriptProperties().setProperty(PROP_TOKENS, JSON.stringify(tokens));
+}
+
+function isValidToken_(token) {
+  if (!token || typeof token !== 'string' || token.length < 16) return false;
+  const tokens = loadTokens_();
+  const entry = tokens[token];
+  return !!(entry && entry.expiresAt > Date.now());
+}
+
+function createSessionToken_() {
+  const tokens = loadTokens_();
+  const token = Utilities.getUuid() + '-' + Utilities.getUuid().slice(0, 12);
+  const now = Date.now();
+  tokens[token] = {
+    createdAt: now,
+    expiresAt: now + TOKEN_TTL_MS
+  };
+  saveTokens_(tokens);
+  return { token: token, expiresAt: now + TOKEN_TTL_MS };
+}
+
+function revokeToken_(token) {
+  if (!token) return;
+  const tokens = loadTokens_();
+  if (tokens[token]) {
+    delete tokens[token];
+    saveTokens_(tokens);
+  }
+}
+
+function revokeOtherTokens_(keepToken) {
+  const tokens = loadTokens_();
+  const kept = {};
+  if (keepToken && tokens[keepToken]) {
+    kept[keepToken] = tokens[keepToken];
+  }
+  saveTokens_(kept);
+}
+
+function checkLoginThrottle_() {
+  const props = PropertiesService.getScriptProperties();
+  const now = Date.now();
+  let state = { count: 0, lockedUntil: 0 };
+  try {
+    state = JSON.parse(props.getProperty(PROP_LOGIN_FAIL) || '{"count":0,"lockedUntil":0}');
+  } catch (e) {}
+  if (state.lockedUntil && now < state.lockedUntil) {
+    const mins = Math.ceil((state.lockedUntil - now) / 60000);
+    return { blocked: true, error: 'Terlalu banyak percobaan PIN salah. Silakan coba lagi dalam ' + mins + ' menit.' };
+  }
+  return { blocked: false, state: state };
+}
+
+function recordLoginFailure_() {
+  const props = PropertiesService.getScriptProperties();
+  const now = Date.now();
+  let state = { count: 0, lockedUntil: 0 };
+  try {
+    state = JSON.parse(props.getProperty(PROP_LOGIN_FAIL) || '{"count":0,"lockedUntil":0}');
+  } catch (e) {}
+  if (state.lockedUntil && now >= state.lockedUntil) {
+    state = { count: 0, lockedUntil: 0 };
+  }
+  state.count = (state.count || 0) + 1;
+  if (state.count >= 5) {
+    state.lockedUntil = now + 5 * 60 * 1000;
+    state.count = 0;
+  }
+  props.setProperty(PROP_LOGIN_FAIL, JSON.stringify(state));
+}
+
+function clearLoginFailure_() {
+  PropertiesService.getScriptProperties().deleteProperty(PROP_LOGIN_FAIL);
+}
+
+// ==================== HARI LIBUR & 14 HARI KERJA ====================
+
+function getHolidaySet_(ss) {
+  const set = {};
+  const sh = ss.getSheetByName(SHEET_LIBUR);
+  if (!sh || sh.getLastRow() <= 1) return set;
+  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
+  for (let i = 0; i < vals.length; i++) {
+    const v = vals[i][0];
+    if (!v) continue;
+    if (v instanceof Date) {
+      set[Utilities.formatDate(v, 'Asia/Jakarta', 'yyyy-MM-dd')] = true;
+    } else {
+      const m = String(v).trim().match(/^(\d{4}-\d{2}-\d{2})/);
+      if (m) set[m[1]] = true;
+    }
+  }
+  return set;
+}
+
+function hitung14HariKerja_(ss, isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return '';
+  const holidays = getHolidaySet_(ss);
+  let added = 0;
+  let guard = 0;
+  while (added < 14 && guard < 90) {
+    guard++;
+    d.setDate(d.getDate() + 1);
+    const day = d.getDay();
+    const key = Utilities.formatDate(d, 'Asia/Jakarta', 'yyyy-MM-dd');
+    if (day !== 0 && day !== 6 && !holidays[key]) {
+      added++;
+    }
+  }
+  return Utilities.formatDate(d, 'Asia/Jakarta', 'yyyy-MM-dd');
+}
+
+// ==================== SHEET HELPERS ====================
+
 /**
- * Otomatis mereset pilihan No. Ujian pada Cetak A5 R2 & Cetak A5 R4
- * setiap pergantian hari (tanggal WIB baru) atau sesi baru pukul 16.00 WIB,
- * TANPA menghapus satu pun data di Data Uji Praktik maupun Dashboard Rekap.
+ * Jangan pernah memanggil sh.clear() agar format/rumus kustom Satpas tidak pernah terhapus!
  */
+function ensurePrintSheet_(ss, kategori) {
+  const isR2 = kategori === 'R2';
+  const name = isR2 ? SHEET_CETAK_R2 : SHEET_CETAK_R4;
+  const sh = ss.getSheetByName(name);
+  if (sh) return sh;
+  return ss.insertSheet(name);
+}
+
+function findRowByText_(values, colIdx, prefix) {
+  const target = String(prefix).toLowerCase();
+  for (let i = 0; i < values.length; i++) {
+    const val = String(values[i][colIdx] || '').trim().toLowerCase();
+    if (val === target || val.indexOf(target) === 0) return i + 1;
+  }
+  return -1;
+}
+
+function populatePrintSheet_(ss, rec) {
+  const isR2 = String(rec.kategori || '').toUpperCase() === 'R2';
+  const sh = ensurePrintSheet_(ss, isR2 ? 'R2' : 'R4');
+  const maxRows = Math.max(Math.min(sh.getLastRow(), 20), 10);
+  const allVals = sh.getRange(1, 1, maxRows, 5).getValues();
+  const rNoUjian = findRowByText_(allVals, 0, 'No. Ujian');
+  const rowMeta = rNoUjian > 0 ? rNoUjian : (isR2 ? 7 : 8);
+
+  sh.getRange(rowMeta, 3).setValue(safeTextCell_(rec.noUjian || '', true));
+  SpreadsheetApp.flush();
+
+  const ssId = ss.getId();
+  const gid = sh.getSheetId();
+  return {
+    sheetName: sh.getName(),
+    gid: gid,
+    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/' + ssId + '/edit#gid=' + gid,
+    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/' + ssId + '/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=' + gid
+  };
+}
+
+function getPrintLinks_(ss) {
+  const ssId = ss.getId();
+  const shR2 = ensurePrintSheet_(ss, 'R2');
+  const shR4 = ensurePrintSheet_(ss, 'R4');
+  const mk = (gid) => ({
+    gid: gid,
+    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/' + ssId + '/edit#gid=' + gid,
+    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/' + ssId + '/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=' + gid
+  });
+  return { R2: mk(shR2.getSheetId()), R4: mk(shR4.getSheetId()) };
+}
+
+function getOrCreateDataSheet_(ss) {
+  let sh = ss.getSheetByName(SHEET_DATA) || ss.getSheetByName(SHEET_DATA_ALT);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_DATA);
+  }
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
+    sh.getRange(1, 1, 1, HEADERS.length)
+      .setBackground('#0B2545').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center').setWrap(true);
+    sh.setFrozenRows(1);
+    sh.setFrozenColumns(2);
+  }
+  return sh;
+}
+
+function appendAuditLog_(ss, entry) {
+  let sh = ss.getSheetByName(SHEET_LOG);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_LOG);
+    const logHeaders = [
+      'Waktu Perubahan (WIB)',
+      'No_Ujian',
+      'Nama Pemohon',
+      'Status Lama',
+      'Status Baru',
+      'Kesalahan Lama',
+      'Kesalahan Baru',
+      'Penguji',
+      'Catatan'
+    ];
+    sh.getRange(1, 1, 1, logHeaders.length).setValues([logHeaders]);
+    sh.getRange(1, 1, 1, logHeaders.length)
+      .setBackground('#0B2545').setFontColor('#FFFFFF').setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  sh.appendRow([
+    safeTextCell_(formatWibIso_(new Date()), true),
+    safeTextCell_(entry.noUjian, true),
+    safeTextCell_(entry.nama, false),
+    safeTextCell_(entry.oldStatus, false),
+    safeTextCell_(entry.newStatus, false),
+    safeTextCell_(entry.oldKesalahan, false),
+    safeTextCell_(entry.newKesalahan, false),
+    safeTextCell_(entry.penguji, false),
+    safeTextCell_(entry.catatan, false)
+  ]);
+}
+
 function resetCetakHarian_(ss) {
   const sheets = [SHEET_CETAK_R2, SHEET_CETAK_R4];
   for (let i = 0; i < sheets.length; i++) {
     const sh = ss.getSheetByName(sheets[i]);
     if (!sh) continue;
-    const vals = sh.getRange(1, 1, Math.max(sh.getLastRow(), 15), 5).getValues();
+    const maxRows = Math.max(Math.min(sh.getLastRow(), 20), 10);
+    const vals = sh.getRange(1, 1, maxRows, 5).getValues();
     const rNo = findRowByText_(vals, 0, 'No. Ujian');
     const rowMeta = rNo > 0 ? rNo : (i === 0 ? 7 : 8);
     sh.getRange(rowMeta, 3).clearContent();
@@ -353,150 +469,448 @@ function resetCetakHarian_(ss) {
 function autoResetPrintSheetsIfNewDay_(ss) {
   const props = PropertiesService.getScriptProperties();
   const sessionKey = getWibDateKey_() + '_' + getSessionCutoffWibMs_();
-  const lastKey = props.getProperty('LAST_PRINT_RESET_KEY');
+  const lastKey = props.getProperty(PROP_LAST_RESET);
   if (lastKey !== sessionKey) {
     resetCetakHarian_(ss);
-    props.setProperty('LAST_PRINT_RESET_KEY', sessionKey);
+    props.setProperty(PROP_LAST_RESET, sessionKey);
   }
 }
+
+function rowToRecord_(r, colMap, stripPii) {
+  const rawWaktuDaftar = r[colMap.waktuDaftar];
+  const rawWaktuApprove = r[colMap.waktuApprove];
+  const waktuDaftarIso = rawWaktuDaftar ? formatWibIso_(rawWaktuDaftar) : '';
+  const waktuApproveIso = rawWaktuApprove ? formatWibIso_(rawWaktuApprove) : '';
+  const rawKode = String(r[colMap.kodeKesalahan] || '').trim();
+  const rec = {
+    noUjian: String(r[colMap.noUjian] || '').trim(),
+    nama: String(r[colMap.nama] || '').trim(),
+    golongan: String(r[colMap.golongan] || 'C').trim(),
+    kategori: String(r[colMap.kategori] || 'R2').trim(),
+    permohonan: String(r[colMap.permohonan] || 'SIM Baru').trim(),
+    hp: stripPii ? '' : normalizePhone_(r[colMap.hp] || ''),
+    waktuDaftar: waktuDaftarIso,
+    status: String(r[colMap.status] || 'MENUNGGU').trim(),
+    kesalahan: rawKode ? rawKode.split(',').map((s) => s.trim()).filter(Boolean) : [],
+    sertakanRuasJalan: String(r[colMap.ruasJalan] || '').toUpperCase() === 'YA',
+    catatan: String(r[colMap.catatan] || '').trim(),
+    penguji1Nama: String(r[colMap.penguji1Nama] || '').trim(),
+    penguji1Nrp: stripPii ? '' : String(r[colMap.penguji1Nrp] || '').trim(),
+    penguji2Nama: '',
+    penguji2Nrp: '',
+    waktuApprove: waktuApproveIso,
+    batasUjianUlang: String(r[colMap.batasUlang] || '').trim(),
+    kodeVerifikasi: String(r[colMap.kodeVerifikasi] || '').trim()
+  };
+  return rec;
+}
+
+// ==================== HTTP GET ====================
 
 function doGet(e) {
   try {
-    const action = (e && e.parameter && e.parameter.action) || 'list';
-    const scope = (e && e.parameter && e.parameter.scope) || 'session';
-    const ss = getTargetSpreadsheet_();
-    const sh = getOrCreateDataSheet_();
-    autoResetPrintSheetsIfNewDay_(ss);
-    const printLinks = getPrintLinks_(ss);
-    const values = sh.getDataRange().getValues();
-    if (values.length <= 1) {
-      return jsonOut_({ ok: true, records: [], spreadsheetUrl: ss.getUrl(), printLinks: printLinks });
-    }
+    const params = (e && e.parameter) || {};
+    const action = String(params.action || 'list').trim();
+    const token = String(params.token || '').trim();
 
-    const cutoffMs = getSessionCutoffWibMs_();
-    const allRecords = [];
-    for (let i = 1; i < values.length; i++) {
-      const r = values[i];
-      if (!r[0]) continue;
-      const waktuDaftarIso = r[6] ? new Date(r[6]).toISOString() : '';
-      const waktuApproveIso = r[16] ? new Date(r[16]).toISOString() : '';
-      allRecords.push({
-        noUjian: String(r[0]),
-        nama: String(r[1] || ''),
-        golongan: String(r[2] || 'C'),
-        kategori: String(r[3] || 'R2'),
-        permohonan: String(r[4] || 'SIM Baru'),
-        hp: String(r[5] || ''),
-        waktuDaftar: waktuDaftarIso,
-        status: String(r[7] || 'MENUNGGU'),
-        kesalahan: String(r[9] || '').trim()
-          ? String(r[9]).split(',').map((s) => s.trim()).filter(Boolean)
-          : [],
-        sertakanRuasJalan: String(r[10]).toUpperCase() === 'YA',
-        catatan: String(r[11] || ''),
-        penguji1Nama: String(r[12] || ''),
-        penguji1Nrp: String(r[13] || ''),
-        penguji2Nama: String(r[14] || ''),
-        penguji2Nrp: String(r[15] || ''),
-        waktuApprove: waktuApproveIso,
-        kodeVerifikasi: String(r[18] || '')
+    // 1. Konfigurasi publik non-sensitif
+    if (action === 'publicConfig') {
+      return jsonOut_({
+        ok: true,
+        settings: getPublicSettings_()
       });
     }
 
-    const activeRecords = allRecords.filter((rec) => {
-      const refIso = rec.waktuApprove || rec.waktuDaftar;
-      const ts = refIso ? new Date(refIso).getTime() : 0;
-      return ts >= cutoffMs;
-    });
-
-    if (action === 'lookup' && e.parameter.noUjian) {
-      const target = String(e.parameter.noUjian).trim().toUpperCase();
-      const pool = scope === 'all' ? allRecords : activeRecords;
-      const found = pool.find((x) => x.noUjian.toUpperCase() === target) || null;
-      return jsonOut_({ ok: true, record: found, printLinks: printLinks });
+    // 2. Cek validitas sesi token petugas
+    if (action === 'verifySession') {
+      const valid = isValidToken_(token);
+      return jsonOut_({
+        ok: true,
+        valid: valid,
+        settings: valid ? getStoredSettings_() : getPublicSettings_()
+      });
     }
 
-    const resultList = (scope === 'all' ? allRecords : activeRecords).reverse();
-    return jsonOut_({
-      ok: true,
-      records: resultList,
-      sessionCutoffWib: new Date(cutoffMs).toISOString(),
-      spreadsheetUrl: ss.getUrl(),
-      printLinks: printLinks
-    });
+    const ss = getTargetSpreadsheet_();
+    const sh = getOrCreateDataSheet_(ss);
+    autoResetPrintSheetsIfNewDay_(ss);
+
+    // 3. Cek Hasil Mandiri Pemohon (PUBLIK, mencari SELURUH riwayat 24/7, PII dihapus!)
+    if (action === 'lookup') {
+      const target = String(params.noUjian || '').trim().toUpperCase();
+      if (!target || !NO_UJIAN_REGEX.test(target)) {
+        return jsonOut_({ ok: false, error: 'Format Nomor Ujian tidak valid.' });
+      }
+      const values = sh.getDataRange().getValues();
+      if (values.length <= 1) {
+        return jsonOut_({ ok: true, record: null });
+      }
+      const colMap = buildColumnMap_(values[0]);
+      // Cari dari bawah ke atas agar selalu dapat entri terbaru jika ada
+      for (let i = values.length - 1; i >= 1; i--) {
+        if (String(values[i][colMap.noUjian] || '').trim().toUpperCase() === target) {
+          return jsonOut_({
+            ok: true,
+            record: rowToRecord_(values[i], colMap, true),
+            settings: getPublicSettings_()
+          });
+        }
+      }
+      return jsonOut_({ ok: true, record: null });
+    }
+
+    // 4. Daftar peserta (WAJIB token petugas agar tidak ada kebocoran data/PII publik!)
+    if (action === 'list') {
+      if (!isValidToken_(token)) {
+        return jsonOut_({
+          ok: false,
+          authError: true,
+          error: 'Akses daftar peserta memerlukan login PIN petugas.'
+        });
+      }
+
+      const scope = String(params.scope || 'session').trim();
+      const printLinks = getPrintLinks_(ss);
+      const values = sh.getDataRange().getValues();
+      const cutoffMs = getSessionCutoffWibMs_();
+
+      if (values.length <= 1) {
+        return jsonOut_({
+          ok: true,
+          records: [],
+          sessionCutoffWib: formatWibIso_(cutoffMs),
+          spreadsheetUrl: ss.getUrl(),
+          printLinks: printLinks,
+          settings: getStoredSettings_()
+        });
+      }
+
+      const colMap = buildColumnMap_(values[0]);
+      const allRecords = [];
+      for (let i = 1; i < values.length; i++) {
+        if (!String(values[i][colMap.noUjian] || '').trim()) continue;
+        allRecords.push(rowToRecord_(values[i], colMap, false));
+      }
+
+      const activeRecords = allRecords.filter((rec) => {
+        const refIso = rec.waktuApprove || rec.waktuDaftar;
+        const ts = refIso ? new Date(refIso).getTime() : 0;
+        return ts >= cutoffMs;
+      });
+
+      const resultList = (scope === 'all' ? allRecords : activeRecords).reverse();
+      return jsonOut_({
+        ok: true,
+        records: resultList,
+        sessionCutoffWib: formatWibIso_(cutoffMs),
+        spreadsheetUrl: ss.getUrl(),
+        printLinks: printLinks,
+        settings: getStoredSettings_()
+      });
+    }
+
+    return jsonOut_({ ok: false, error: 'Aksi tidak dikenal.' });
   } catch (err) {
     return jsonOut_({ ok: false, error: String(err) });
   }
 }
 
+// ==================== HTTP POST ====================
+
 function doPost(e) {
+  const lock = LockService.getScriptLock();
   try {
-    const body = JSON.parse(e.postData.contents);
-    if (body.action !== 'upsert' || !body.record || !body.record.noUjian) {
-      return jsonOut_({ ok: false, error: 'Payload tidak valid' });
-    }
+    lock.waitLock(10000);
+  } catch (lockErr) {
+    return jsonOut_({ ok: false, error: 'Server sedang sibuk memproses data lain. Silakan coba beberapa detik lagi.' });
+  }
 
-    const rec = body.record;
-    const ss = getTargetSpreadsheet_();
-    const sh = getOrCreateDataSheet_();
-    autoResetPrintSheetsIfNewDay_(ss);
-    const values = sh.getDataRange().getValues();
-    const targetNo = String(rec.noUjian).trim().toUpperCase();
-    let rowIdx = -1;
+  try {
+    const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const action = String(body.action || '').trim();
 
-    for (let i = 1; i < values.length; i++) {
-      if (String(values[i][0]).trim().toUpperCase() === targetNo) {
-        rowIdx = i + 1;
-        break;
+    // 1. LOGIN PETUGAS (Verifikasi PIN di server -> kembalikan token sesi)
+    if (action === 'login') {
+      const throttle = checkLoginThrottle_();
+      if (throttle.blocked) {
+        return jsonOut_({ ok: false, error: throttle.error });
       }
+      const inputPin = String(body.pin || '').trim();
+      const storedPin = getStoredPin_();
+      if (inputPin !== storedPin) {
+        recordLoginFailure_();
+        return jsonOut_({ ok: false, error: 'PIN petugas tidak sesuai.' });
+      }
+      clearLoginFailure_();
+      const session = createSessionToken_();
+      return jsonOut_({
+        ok: true,
+        token: session.token,
+        expiresAt: session.expiresAt,
+        settings: getStoredSettings_()
+      });
     }
 
-    const kodeKesalahan = Array.isArray(rec.kesalahan) ? rec.kesalahan.join(', ') : '';
-    const jmlKesalahan = Array.isArray(rec.kesalahan) ? rec.kesalahan.length : 0;
-    const batasUlang = rec.status === 'TIDAK LULUS'
-      ? hitung14HariKerja_(rec.waktuApprove || rec.waktuDaftar)
-      : '';
-
-    const rowData = [
-      targetNo,
-      rec.nama || '',
-      rec.golongan || '',
-      rec.kategori || '',
-      rec.permohonan || '',
-      rec.hp || '',
-      rec.waktuDaftar || new Date().toISOString(),
-      rec.status || 'MENUNGGU',
-      jmlKesalahan,
-      kodeKesalahan,
-      rec.sertakanRuasJalan ? 'YA' : 'TIDAK',
-      rec.catatan || '',
-      rec.penguji1Nama || '',
-      rec.penguji1Nrp || '',
-      rec.penguji2Nama || '',
-      rec.penguji2Nrp || '',
-      rec.waktuApprove || '',
-      batasUlang,
-      rec.kodeVerifikasi || ''
-    ];
-
-    if (rowIdx > 0) {
-      sh.getRange(rowIdx, 1, 1, rowData.length).setValues([rowData]);
-    } else {
-      sh.appendRow(rowData);
+    // 2. LOGOUT PETUGAS (Cabut token sesi)
+    if (action === 'logout') {
+      revokeToken_(String(body.token || '').trim());
+      return jsonOut_({ ok: true });
     }
 
-    // Jika sudah dinilai (LULUS / TIDAK LULUS), otomatis isi tab Cetak_A5_R2 atau Cetak_A5_R4!
-    let printInfo = null;
-    if (rec.status === 'LULUS' || rec.status === 'TIDAK LULUS' || body.preparePrint) {
-      printInfo = populatePrintSheet_(ss, { ...rec, noUjian: targetNo }, batasUlang);
+    // 3. SIMPAN PENGATURAN TERPUSAT (WAJIB token petugas)
+    if (action === 'saveSettings') {
+      const token = String(body.token || '').trim();
+      if (!isValidToken_(token)) {
+        return jsonOut_({ ok: false, authError: true, error: 'Sesi petugas tidak valid. Silakan login PIN kembali.' });
+      }
+      const incoming = body.settings || {};
+      const current = getStoredSettings_();
+      const updated = {
+        kopBaris1: String(incoming.kopBaris1 != null ? incoming.kopBaris1 : current.kopBaris1).trim().slice(0, 120),
+        namaSatpas: String(incoming.namaSatpas || current.namaSatpas).trim().slice(0, 120),
+        alamatSatpas: String(incoming.alamatSatpas || current.alamatSatpas).trim().slice(0, 180),
+        judulA5: String(incoming.judulA5 || current.judulA5).trim().slice(0, 120),
+        pengujiR2Default: String(incoming.pengujiR2Default || current.pengujiR2Default).trim().slice(0, 100),
+        pengujiR2Nrp: String(incoming.pengujiR2Nrp != null ? incoming.pengujiR2Nrp : current.pengujiR2Nrp).trim().slice(0, 30),
+        pengujiR4Default: String(incoming.pengujiR4Default || current.pengujiR4Default).trim().slice(0, 100),
+        pengujiR4Nrp: String(incoming.pengujiR4Nrp != null ? incoming.pengujiR4Nrp : current.pengujiR4Nrp).trim().slice(0, 30)
+      };
+
+      const props = PropertiesService.getScriptProperties();
+      props.setProperty(PROP_SETTINGS, JSON.stringify(updated));
+
+      let pinChanged = false;
+      const newPin = String(body.newPin || '').trim();
+      if (newPin) {
+        if (newPin.length < 4 || newPin.length > 20) {
+          return jsonOut_({ ok: false, error: 'PIN baru harus 4 sampai 20 karakter.' });
+        }
+        props.setProperty(PROP_PIN, newPin);
+        revokeOtherTokens_(token);
+        pinChanged = true;
+      }
+
+      return jsonOut_({
+        ok: true,
+        pinChanged: pinChanged,
+        settings: updated
+      });
     }
 
-    return jsonOut_({
-      ok: true,
-      noUjian: targetNo,
-      printInfo: printInfo
-    });
+    const ss = getTargetSpreadsheet_();
+    const sh = getOrCreateDataSheet_(ss);
+    autoResetPrintSheetsIfNewDay_(ss);
+
+    // 4. PENDAFTARAN PEMOHON (PUBLIK — hanya boleh MENAMBAH status MENUNGGU, tidak bisa menimpa data lama!)
+    if (action === 'register') {
+      const rec = body.record || {};
+      const targetNo = String(rec.noUjian || '').trim().toUpperCase();
+      if (!targetNo || !NO_UJIAN_REGEX.test(targetNo)) {
+        return jsonOut_({ ok: false, error: 'Nomor Ujian hanya boleh berisi huruf, angka, titik, garis bawah, atau tanda hubung (maks. 30 karakter).' });
+      }
+      const nama = String(rec.nama || '').trim().toUpperCase().slice(0, 120);
+      if (!nama) {
+        return jsonOut_({ ok: false, error: 'Nama pemohon wajib diisi.' });
+      }
+      const golongan = String(rec.golongan || 'C').trim().toUpperCase();
+      const kategori = GOLONGAN_KATEGORI[golongan];
+      if (!kategori) {
+        return jsonOut_({ ok: false, error: 'Golongan SIM tidak dikenali.' });
+      }
+      const permohonan = String(rec.permohonan || 'SIM Baru').trim().slice(0, 60);
+      const hpNorm = normalizePhone_(rec.hp || '');
+
+      const values = sh.getDataRange().getValues();
+      const colMap = buildColumnMap_(values[0]);
+
+      // Cek duplikasi No_Ujian (cegah overwrite hasil penilaian & jaga riwayat audit!)
+      for (let i = 1; i < values.length; i++) {
+        if (String(values[i][colMap.noUjian] || '').trim().toUpperCase() === targetNo) {
+          const existingStatus = String(values[i][colMap.status] || 'MENUNGGU').trim();
+          if (existingStatus === 'TIDAK LULUS' || existingStatus === 'TIDAK HADIR') {
+            return jsonOut_({
+              ok: false,
+              code: 'DUPLICATE_RETEST',
+              suggestedNo: targetNo.slice(0, 27) + '-U1',
+              error: 'Nomor Ujian ' + targetNo + ' sudah tercatat (' + existingStatus + '). Untuk ujian ulang tanpa menimpa riwayat lama, gunakan nomor baru misalnya ' + targetNo.slice(0, 27) + '-U1.'
+            });
+          }
+          return jsonOut_({
+            ok: false,
+            code: 'DUPLICATE_ACTIVE',
+            error: 'Nomor Ujian ' + targetNo + ' sudah terdaftar (' + existingStatus + '). Gunakan nomor ujian lain.'
+          });
+        }
+      }
+
+      const waktuDaftarWib = formatWibIso_(new Date());
+      const newRow = new Array(colMap.totalCols).fill('');
+      newRow[colMap.noUjian] = safeTextCell_(targetNo, true);
+      newRow[colMap.nama] = safeTextCell_(nama, false);
+      newRow[colMap.golongan] = safeTextCell_(golongan, false);
+      newRow[colMap.kategori] = safeTextCell_(kategori, false);
+      newRow[colMap.permohonan] = safeTextCell_(permohonan, false);
+      newRow[colMap.hp] = safeTextCell_(hpNorm, true);
+      newRow[colMap.waktuDaftar] = safeTextCell_(waktuDaftarWib, true);
+      newRow[colMap.status] = 'MENUNGGU';
+      newRow[colMap.jumlahKesalahan] = 0;
+      newRow[colMap.kodeKesalahan] = '';
+      newRow[colMap.ruasJalan] = 'TIDAK';
+      newRow[colMap.catatan] = '';
+      newRow[colMap.penguji1Nama] = '';
+      newRow[colMap.penguji1Nrp] = '';
+      newRow[colMap.penguji2Nama] = '';
+      newRow[colMap.penguji2Nrp] = '';
+      newRow[colMap.waktuApprove] = '';
+      newRow[colMap.batasUlang] = '';
+      newRow[colMap.kodeVerifikasi] = '';
+
+      sh.appendRow(newRow);
+      return jsonOut_({
+        ok: true,
+        noUjian: targetNo,
+        waktuDaftar: waktuDaftarWib,
+        kategori: kategori
+      });
+    }
+
+    // 5. PENILAIAN & APPROVAL PENGUJI (WAJIB token petugas!)
+    if (action === 'assess') {
+      const token = String(body.token || '').trim();
+      if (!isValidToken_(token)) {
+        return jsonOut_({ ok: false, authError: true, error: 'Sesi petugas tidak valid atau telah dikunci. Silakan masukkan PIN petugas.' });
+      }
+      const rec = body.record || {};
+      const targetNo = String(rec.noUjian || '').trim().toUpperCase();
+      if (!targetNo || !NO_UJIAN_REGEX.test(targetNo)) {
+        return jsonOut_({ ok: false, error: 'Nomor Ujian tidak valid.' });
+      }
+
+      const values = sh.getDataRange().getValues();
+      const colMap = buildColumnMap_(values[0]);
+      let rowIdx = -1;
+      let prevRow = null;
+      for (let i = 1; i < values.length; i++) {
+        if (String(values[i][colMap.noUjian] || '').trim().toUpperCase() === targetNo) {
+          rowIdx = i + 1;
+          prevRow = values[i];
+          break;
+        }
+      }
+
+      const rawKesalahan = Array.isArray(rec.kesalahan)
+        ? rec.kesalahan.map((c) => String(c || '').trim().toUpperCase()).filter((c) => /^[A-Z0-9-]{2,12}$/.test(c))
+        : [];
+      const reqStatus = String(rec.status || '').trim().toUpperCase();
+      let finalStatus;
+      let finalKesalahan;
+      if (reqStatus === 'TIDAK HADIR') {
+        finalStatus = 'TIDAK HADIR';
+        finalKesalahan = [];
+      } else {
+        finalKesalahan = rawKesalahan;
+        finalStatus = finalKesalahan.length === 0 ? 'LULUS' : 'TIDAK LULUS';
+      }
+
+      const waktuApproveWib = formatWibIso_(new Date());
+      const waktuDaftarWib = prevRow && prevRow[colMap.waktuDaftar]
+        ? formatWibIso_(prevRow[colMap.waktuDaftar])
+        : formatWibIso_(rec.waktuDaftar || new Date());
+
+      const golongan = String((prevRow && prevRow[colMap.golongan]) || rec.golongan || 'C').trim().toUpperCase();
+      const kategori = GOLONGAN_KATEGORI[golongan] || (String(rec.kategori || 'R2').toUpperCase() === 'R4' ? 'R4' : 'R2');
+      const nama = String((prevRow && prevRow[colMap.nama]) || rec.nama || '').trim().toUpperCase();
+      const permohonan = String((prevRow && prevRow[colMap.permohonan]) || rec.permohonan || 'SIM Baru').trim();
+      const hpNorm = normalizePhone_((prevRow && prevRow[colMap.hp]) || rec.hp || '');
+      const batasUlang = finalStatus === 'TIDAK LULUS' ? hitung14HariKerja_(ss, waktuApproveWib) : '';
+      const kodeVerifikasi = String((prevRow && prevRow[colMap.kodeVerifikasi]) || rec.kodeVerifikasi || '').trim()
+        || ('VER-' + targetNo.replace(/[^A-Z0-9]/g, '').slice(-4) + '-' + Utilities.getUuid().slice(0, 4).toUpperCase());
+
+      const penguji1Nama = String(rec.penguji1Nama || '').trim().slice(0, 100);
+      const penguji1Nrp = String(rec.penguji1Nrp || '').trim().slice(0, 30);
+      const catatan = String(rec.catatan || '').trim().slice(0, 500);
+
+      // Catat jejak audit jika penilaian yang sudah disetujui diubah kembali
+      if (prevRow) {
+        const oldStatus = String(prevRow[colMap.status] || 'MENUNGGU').trim();
+        const oldKesalahan = String(prevRow[colMap.kodeKesalahan] || '').trim();
+        if (oldStatus && oldStatus !== 'MENUNGGU') {
+          appendAuditLog_(ss, {
+            noUjian: targetNo,
+            nama: nama,
+            oldStatus: oldStatus,
+            newStatus: finalStatus,
+            oldKesalahan: oldKesalahan,
+            newKesalahan: finalKesalahan.join(', '),
+            penguji: penguji1Nama,
+            catatan: catatan
+          });
+        }
+      }
+
+      const rowData = prevRow ? prevRow.slice() : new Array(colMap.totalCols).fill('');
+      while (rowData.length < colMap.totalCols) rowData.push('');
+      rowData[colMap.noUjian] = safeTextCell_(targetNo, true);
+      rowData[colMap.nama] = safeTextCell_(nama, false);
+      rowData[colMap.golongan] = safeTextCell_(golongan, false);
+      rowData[colMap.kategori] = safeTextCell_(kategori, false);
+      rowData[colMap.permohonan] = safeTextCell_(permohonan, false);
+      rowData[colMap.hp] = safeTextCell_(hpNorm, true);
+      rowData[colMap.waktuDaftar] = safeTextCell_(waktuDaftarWib, true);
+      rowData[colMap.status] = finalStatus;
+      rowData[colMap.jumlahKesalahan] = finalKesalahan.length;
+      rowData[colMap.kodeKesalahan] = safeTextCell_(finalKesalahan.join(', '), false);
+      rowData[colMap.ruasJalan] = rec.sertakanRuasJalan ? 'YA' : 'TIDAK';
+      rowData[colMap.catatan] = safeTextCell_(catatan, false);
+      rowData[colMap.penguji1Nama] = safeTextCell_(penguji1Nama, false);
+      rowData[colMap.penguji1Nrp] = safeTextCell_(penguji1Nrp, true);
+      rowData[colMap.penguji2Nama] = '';
+      rowData[colMap.penguji2Nrp] = '';
+      rowData[colMap.waktuApprove] = safeTextCell_(waktuApproveWib, true);
+      rowData[colMap.batasUlang] = safeTextCell_(batasUlang, true);
+      rowData[colMap.kodeVerifikasi] = safeTextCell_(kodeVerifikasi, true);
+
+      if (rowIdx > 0) {
+        sh.getRange(rowIdx, 1, 1, rowData.length).setValues([rowData]);
+      } else {
+        sh.appendRow(rowData);
+      }
+
+      let printInfo = null;
+      if (finalStatus === 'LULUS' || finalStatus === 'TIDAK LULUS' || body.preparePrint) {
+        printInfo = populatePrintSheet_(ss, { noUjian: targetNo, kategori: kategori });
+      }
+
+      return jsonOut_({
+        ok: true,
+        noUjian: targetNo,
+        status: finalStatus,
+        waktuApprove: waktuApproveWib,
+        batasUjianUlang: batasUlang,
+        kodeVerifikasi: kodeVerifikasi,
+        printInfo: printInfo
+      });
+    }
+
+    // 6. PILIH DATA KE SHEET CETAK A5 TANPA MENIMPA DATA (WAJIB token petugas)
+    if (action === 'preparePrint') {
+      const token = String(body.token || '').trim();
+      if (!isValidToken_(token)) {
+        return jsonOut_({ ok: false, authError: true, error: 'Sesi petugas tidak valid.' });
+      }
+      const targetNo = String(body.noUjian || '').trim().toUpperCase();
+      const kategori = String(body.kategori || 'R2').trim().toUpperCase() === 'R4' ? 'R4' : 'R2';
+      if (!targetNo || !NO_UJIAN_REGEX.test(targetNo)) {
+        return jsonOut_({ ok: false, error: 'Nomor Ujian tidak valid.' });
+      }
+      const printInfo = populatePrintSheet_(ss, { noUjian: targetNo, kategori: kategori });
+      return jsonOut_({ ok: true, printInfo: printInfo });
+    }
+
+    return jsonOut_({ ok: false, error: 'Aksi tidak didukung.' });
   } catch (err) {
     return jsonOut_({ ok: false, error: String(err) });
+  } finally {
+    lock.releaseLock();
   }
 }

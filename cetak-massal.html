@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Cetak Massal A5 — SIMPRO Satpas Polresta Banyuwangi</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=16" />
   <style>
     .batch-bar {
       background: linear-gradient(135deg, #081d38, #134074);
@@ -63,12 +63,13 @@
       </div>
       <div class="btn-group">
         <button type="button" class="btn btn-gold" id="btnDoPrintAll">🖨️ Print Semua Lembar A5 (<span id="lblCount">0</span>)</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btnBatchLock" style="display:none; background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.3);">🔒 Kunci</button>
         <a class="btn btn-outline btn-sm" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit" style="background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.3); text-decoration:none;">← Kembali ke GSheet</a>
       </div>
     </div>
   </header>
 
-  <section class="batch-controls no-print">
+  <section class="batch-controls no-print" id="batchMainControls" style="display:none;">
     <div class="card" style="margin-bottom:0;">
       <div class="grid-4">
         <div class="form-group" style="margin:0;">
@@ -102,19 +103,57 @@
     </div>
   </section>
 
+  <!-- Gate PIN Petugas untuk Cetak Massal -->
+  <div class="popup-backdrop no-print" id="batchLoginBackdrop" role="dialog" aria-modal="true" aria-label="Login Petugas Cetak Massal">
+    <div class="popup-card">
+      <div class="popup-head">
+        <img src="./icon.svg" alt="SIMPRO" />
+        <h2>SIMPRO • Cetak Massal A5</h2>
+        <small>Satpas Polresta Banyuwangi - Pokja Praktik SIM</small>
+      </div>
+      <div class="popup-body">
+        <p style="font-size:0.84rem; color:var(--muted); margin-bottom:12px; text-align:center;">
+          Halaman Cetak Massal mengakses data seluruh peserta uji praktik. Masukkan PIN Petugas untuk melanjutkan.
+        </p>
+        <form id="formBatchPin">
+          <div class="form-group">
+            <label for="batchPinInput">PIN Petugas</label>
+            <input type="password" id="batchPinInput" placeholder="Masukkan PIN Petugas" inputmode="numeric" autocomplete="off" required />
+          </div>
+          <div id="batchLoginErr" class="alert alert-warn" style="display:none; margin-bottom:10px;"></div>
+          <button type="submit" class="btn btn-primary btn-block" id="btnBatchLoginSubmit">🔓 Buka Cetak Massal A5</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <section class="batch-preview-list no-print" id="previewList"></section>
 
   <!-- Area Cetak A5 Multi-Halaman -->
   <section id="printArea" aria-label="Area Cetak Massal A5"></section>
 
-  <script src="./qr.js"></script>
-  <script src="./rubrik.js"></script>
+  <script src="./qr.js?v=16"></script>
+  <script src="./rubrik.js?v=16"></script>
   <script>
     const GAS_URL = 'https://script.google.com/macros/s/AKfycbx1VIrTmG13f1SU8WO-uI4Dk5sPZ1xj6YdYzRE_aCsD3gilm4JrumzeIPuxY4mtyysWVA/exec';
+    const AUTH_TOKEN_KEY = 'simpro_session_token_v2';
     let allRecords = [];
+    let activeSettings = {
+      kopBaris1: '',
+      namaSatpas: 'Satpas Polresta Banyuwangi - Pokja Praktik SIM',
+      alamatSatpas: 'Jl. Brawijaya No. 21 Banyuwangi • SIMPRO (Sistem Penilaian Praktik SIM Online)',
+      judulA5: 'LEMBAR HASIL UJIAN PRAKTIK SIM',
+      pengujiR2Default: 'AIPTU BAKHRUL ILMI, S.H.',
+      pengujiR4Default: 'AIPDA SRI HADI UTOMO, S.H.'
+    };
 
     function esc(s) {
-      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      return String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
     function fmtDateTime(iso) {
@@ -126,6 +165,39 @@
       return (typeof d === 'string' ? new Date(d) : d).toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
     }
 
+    function getSavedToken() {
+      try { return localStorage.getItem(AUTH_TOKEN_KEY) || ''; } catch (e) { return ''; }
+    }
+
+    function saveToken(t) {
+      try {
+        if (t) localStorage.setItem(AUTH_TOKEN_KEY, t);
+        else localStorage.removeItem(AUTH_TOKEN_KEY);
+      } catch (e) {}
+    }
+
+    function showLoginGate(errMsg) {
+      document.getElementById('batchMainControls').style.display = 'none';
+      document.getElementById('btnBatchLock').style.display = 'none';
+      document.getElementById('previewList').innerHTML = '';
+      document.getElementById('printArea').innerHTML = '';
+      document.getElementById('lblCount').textContent = '0';
+      const errEl = document.getElementById('batchLoginErr');
+      if (errMsg) {
+        errEl.textContent = errMsg;
+        errEl.style.display = 'block';
+      } else {
+        errEl.style.display = 'none';
+      }
+      document.getElementById('batchLoginBackdrop').classList.add('open');
+    }
+
+    function showUnlockedWorkspace() {
+      document.getElementById('batchLoginBackdrop').classList.remove('open');
+      document.getElementById('batchMainControls').style.display = 'block';
+      document.getElementById('btnBatchLock').style.display = 'inline-flex';
+    }
+
     function buildSheetHtml(rec) {
       const info = getGolonganInfo(rec.golongan);
       const isR2 = rec.kategori === 'R2';
@@ -133,7 +205,9 @@
       const cekUrl = 'https://satpasbwi-sim.github.io/simpro/index.html?mode=pemohon&cek=' + encodeURIComponent(rec.noUjian);
       const codeSet = new Set(rec.kesalahan || []);
       const kesalahanObjs = (rec.kesalahan || []).map((k) => findKesalahanByKode(k)).filter(Boolean);
-      const batasUlang = !isLulus ? hitungBatasUjianUlang(rec.waktuApprove || rec.waktuDaftar) : null;
+      const batasUlang = !isLulus
+        ? (rec.batasUjianUlang || hitungBatasUjianUlang(rec.waktuApprove || rec.waktuDaftar))
+        : null;
       const hasAny = (arr) => arr.some((c) => codeSet.has(c));
 
       const materiChecks = isR2
@@ -166,26 +240,27 @@
           </table>`;
 
       const tindak = isLulus
-        ? `<strong>Keterangan:</strong> Peserta dinyatakan <strong>LULUS</strong> Uji Praktik ${esc(info.nama)} (${isR2 ? 'R2' : 'R4'}) dan berhak melanjutkan ke tahapan penerbitan/pencetakan SIM di Satpas Polresta Banyuwangi.`
+        ? `<strong>Keterangan:</strong> Peserta dinyatakan <strong>LULUS</strong> Uji Praktik ${esc(info.nama)} (${isR2 ? 'R2' : 'R4'}) dan berhak melanjutkan ke tahapan penerbitan/pencetakan SIM di ${esc(activeSettings.namaSatpas)}.`
         : `<strong>Kesempatan Ujian Ulang:</strong> Sesuai Pasal 19 ayat (4) Perpol No. 5/2021 &amp; Kep/105/VIII/2023 Huruf M, peserta diberi kesempatan ujian ulang maks. <strong>2 (dua) kali</strong> dalam <strong>14 hari kerja</strong> (batas s.d. <strong>${esc(fmtDate(batasUlang))}</strong>).`;
 
-      const defPenguji = isR2 ? 'AIPTU BAKHRUL ILMI, S.H.' : 'AIPDA SRI HADI UTOMO, S.H.';
+      const defPenguji = isR2 ? activeSettings.pengujiR2Default : activeSettings.pengujiR4Default;
 
       return `
         <div class="a5-sheet">
           <div>
             <div class="a5-kop">
-              <div class="kop-line2">Satpas Polresta Banyuwangi - Pokja Praktik SIM</div>
-              <div class="kop-line3">Jl. Brawijaya No. 21 Banyuwangi • SIMPRO (Sistem Penilaian Praktik SIM Online)</div>
+              ${activeSettings.kopBaris1 ? `<div class="kop-line1">${esc(activeSettings.kopBaris1)}</div>` : ''}
+              <div class="kop-line2">${esc(activeSettings.namaSatpas)}</div>
+              <div class="kop-line3">${esc(activeSettings.alamatSatpas)}</div>
             </div>
             <div class="a5-title">
-              <h2>LEMBAR HASIL UJIAN PRAKTIK SIM — ${isR2 ? 'RODA 2 (R2)' : 'RODA 4 (R4)'}</h2>
+              <h2>${esc(activeSettings.judulA5)} — ${isR2 ? 'RODA 2 (R2)' : 'RODA 4 (R4)'}</h2>
               <small>Dasar: Perpol No. 5/2021 jo. Perpol No. 2/2023 &amp; Kep Kakorlantas Polri No. Kep/105/VIII/2023</small>
             </div>
             <table class="a5-meta">
               <tr>
                 <td style="width:24%;"><strong>No. Ujian</strong></td><td style="width:28%;">: ${esc(rec.noUjian)}</td>
-                <td style="width:22%;"><strong>Golongan SIM</strong></td><td>: ${esc(info.nama)} (${rec.kategori})</td>
+                <td style="width:22%;"><strong>Golongan SIM</strong></td><td>: ${esc(info.nama)} (${esc(rec.kategori)})</td>
               </tr>
               <tr>
                 <td><strong>Nama Pemohon</strong></td><td>: ${esc(rec.nama)}</td>
@@ -227,7 +302,7 @@
       const today = new Date().toLocaleDateString('en-CA');
 
       const list = allRecords.filter((r) => {
-        if (r.status === 'MENUNGGU') return false;
+        if (r.status === 'MENUNGGU' || r.status === 'TIDAK HADIR') return false;
         if (kat !== 'SEMUA' && r.kategori !== kat) return false;
         if (st !== 'SEMUA' && r.status !== st) return false;
         if (tgl === 'HARI INI') {
@@ -263,18 +338,30 @@
     }
 
     async function loadData() {
+      const token = getSavedToken();
+      if (!token) {
+        showLoginGate('');
+        return;
+      }
+      showUnlockedWorkspace();
       const msg = document.getElementById('statusMsg');
       msg.className = 'alert alert-info';
       msg.textContent = 'Mengambil data live terbaru dari Google Sheets...';
       try {
-        const res = await fetch(`${GAS_URL}?action=list&scope=all`);
+        const res = await fetch(`${GAS_URL}?action=list&scope=all&token=${encodeURIComponent(token)}`);
         const json = await res.json();
+        if (json && json.authError) {
+          saveToken('');
+          showLoginGate('Sesi petugas tidak valid atau sudah dikunci. Silakan masukkan PIN kembali.');
+          return;
+        }
         if (json && json.ok && Array.isArray(json.records)) {
+          if (json.settings) activeSettings = { ...activeSettings, ...json.settings };
           allRecords = json.records;
           renderFiltered();
         } else {
           msg.className = 'alert alert-warn';
-          msg.textContent = 'Gagal membaca data dari Google Sheets.';
+          msg.textContent = (json && json.error) || 'Gagal membaca data dari Google Sheets.';
         }
       } catch (e) {
         msg.className = 'alert alert-warn';
@@ -299,6 +386,53 @@
       document.getElementById('btnDoPrintAll').addEventListener('click', () => {
         if (!document.getElementById('printArea').innerHTML.trim()) return;
         window.print();
+      });
+
+      document.getElementById('formBatchPin').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const pin = document.getElementById('batchPinInput').value.trim();
+        const btn = document.getElementById('btnBatchLoginSubmit');
+        const errEl = document.getElementById('batchLoginErr');
+        if (!pin) return;
+        btn.disabled = true;
+        btn.textContent = 'Memverifikasi PIN...';
+        errEl.style.display = 'none';
+        try {
+          const res = await fetch(GAS_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'login', pin })
+          });
+          const json = await res.json();
+          if (json && json.ok && json.token) {
+            saveToken(json.token);
+            document.getElementById('batchPinInput').value = '';
+            await loadData();
+          } else {
+            errEl.textContent = (json && json.error) || 'PIN salah.';
+            errEl.style.display = 'block';
+          }
+        } catch (err) {
+          errEl.textContent = 'Gagal menghubungi server verifikasi PIN. Periksa koneksi internet.';
+          errEl.style.display = 'block';
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '🔓 Buka Cetak Massal A5';
+        }
+      });
+
+      document.getElementById('btnBatchLock').addEventListener('click', async () => {
+        const token = getSavedToken();
+        saveToken('');
+        allRecords = [];
+        showLoginGate('');
+        if (token) {
+          fetch(GAS_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'logout', token })
+          }).catch(() => {});
+        }
       });
 
       loadData();
