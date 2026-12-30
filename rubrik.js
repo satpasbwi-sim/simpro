@@ -12,16 +12,16 @@ const GOLONGAN_SIM = [
   { kode: 'C', kategori: 'R2', nama: 'SIM C', labelSingkat: 'Motor ≤ 250 cc', deskripsi: 'Sepeda motor ≤ 250 cc (termasuk listrik sejenis)', tipeRubrik: 'R2_UMUM' },
   { kode: 'CI', kategori: 'R2', nama: 'SIM CI', labelSingkat: 'Motor 250–500 cc', deskripsi: 'Sepeda motor > 250 cc s.d. 500 cc / listrik sejenis', tipeRubrik: 'R2_UMUM' },
   { kode: 'CII', kategori: 'R2', nama: 'SIM CII', labelSingkat: 'Motor > 500 cc', deskripsi: 'Sepeda motor > 500 cc / listrik sejenis', tipeRubrik: 'R2_UMUM' },
-  { kode: 'D', kategori: 'R2', nama: 'SIM D', labelSingkat: 'Disabilitas (R2)', deskripsi: 'Kendaraan khusus Penyandang Disabilitas setara SIM C', tipeRubrik: 'R2_D' },
+  { kode: 'D', kategori: 'R2', nama: 'SIM D', labelSingkat: 'Disabilitas R2', deskripsi: 'Kendaraan khusus Penyandang Disabilitas setara SIM C', tipeRubrik: 'R2_D' },
 
   // Kategori R4+ (Roda Empat atau Lebih)
-  { kode: 'A', kategori: 'R4', nama: 'SIM A', labelSingkat: 'Mobil Pribadi ≤ 3,5 Ton', deskripsi: 'Mobil penumpang/barang perseorangan ≤ 3.500 kg / listrik', tipeRubrik: 'R4_UMUM' },
-  { kode: 'A_UMUM', kategori: 'R4', nama: 'SIM A Umum', labelSingkat: 'Mobil Umum ≤ 3,5 Ton', deskripsi: 'Mobil penumpang/barang umum ≤ 3.500 kg / listrik', tipeRubrik: 'R4_UMUM' },
-  { kode: 'BI', kategori: 'R4', nama: 'SIM BI', labelSingkat: 'Bus/Truk Pribadi > 3,5 Ton', deskripsi: 'Mobil bus/barang perseorangan > 3.500 kg / listrik', tipeRubrik: 'R4_UMUM' },
-  { kode: 'BI_UMUM', kategori: 'R4', nama: 'SIM BI Umum', labelSingkat: 'Bus/Truk Umum > 3,5 Ton', deskripsi: 'Mobil bus/barang umum > 3.500 kg / listrik', tipeRubrik: 'R4_UMUM' },
-  { kode: 'BII', kategori: 'R4', nama: 'SIM BII', labelSingkat: 'Alat Berat/Gandeng Pribadi', deskripsi: 'Alat berat / penarik / gandengan > 1.000 kg perseorangan', tipeRubrik: 'R4_UMUM' },
-  { kode: 'BII_UMUM', kategori: 'R4', nama: 'SIM BII Umum', labelSingkat: 'Alat Berat/Gandeng Umum', deskripsi: 'Alat berat / penarik / gandengan > 1.000 kg umum', tipeRubrik: 'R4_UMUM' },
-  { kode: 'DI', kategori: 'R4', nama: 'SIM DI', labelSingkat: 'Disabilitas (R4)', deskripsi: 'Kendaraan khusus Penyandang Disabilitas setara SIM A', tipeRubrik: 'R4_DI' }
+  { kode: 'A', kategori: 'R4', nama: 'SIM A', labelSingkat: 'Mobil Pribadi ≤ 3,5T', deskripsi: 'Mobil penumpang/barang perseorangan ≤ 3.500 kg / listrik', tipeRubrik: 'R4_UMUM' },
+  { kode: 'A_UMUM', kategori: 'R4', nama: 'SIM A Umum', labelSingkat: 'Mobil Umum ≤ 3,5T', deskripsi: 'Mobil penumpang/barang umum ≤ 3.500 kg / listrik', tipeRubrik: 'R4_UMUM' },
+  { kode: 'BI', kategori: 'R4', nama: 'SIM BI', labelSingkat: 'Bus/Truk Pribadi > 3,5T', deskripsi: 'Mobil bus/barang perseorangan > 3.500 kg / listrik', tipeRubrik: 'R4_UMUM' },
+  { kode: 'BI_UMUM', kategori: 'R4', nama: 'SIM BI Umum', labelSingkat: 'Bus/Truk Umum > 3,5T', deskripsi: 'Mobil bus/barang umum > 3.500 kg / listrik', tipeRubrik: 'R4_UMUM' },
+  { kode: 'BII', kategori: 'R4', nama: 'SIM BII', labelSingkat: 'Alat Berat / Gandeng', deskripsi: 'Alat berat / penarik / gandengan > 1.000 kg perseorangan', tipeRubrik: 'R4_UMUM' },
+  { kode: 'BII_UMUM', kategori: 'R4', nama: 'SIM BII Umum', labelSingkat: 'Alat Berat Umum', deskripsi: 'Alat berat / penarik / gandengan > 1.000 kg umum', tipeRubrik: 'R4_UMUM' },
+  { kode: 'DI', kategori: 'R4', nama: 'SIM DI', labelSingkat: 'Disabilitas R4', deskripsi: 'Kendaraan khusus Penyandang Disabilitas setara SIM A', tipeRubrik: 'R4_DI' }
 ];
 
 const RUBRIK_KESALAHAN = {

@@ -704,18 +704,66 @@ function populateGolonganSelect() {
   const r4 = GOLONGAN_SIM.filter((g) => g.kategori === 'R4');
   sel.innerHTML = `
     <optgroup label="Roda 2 (R2)">
-      ${r2.map((g) => `<option value="${g.kode}">${g.nama} — ${g.labelSingkat || g.deskripsi}</option>`).join('')}
+      ${r2.map((g) => `<option value="${g.kode}">${g.nama} · ${g.labelSingkat || g.deskripsi}</option>`).join('')}
     </optgroup>
     <optgroup label="Roda 4 / Lebih (R4+)">
-      ${r4.map((g) => `<option value="${g.kode}">${g.nama} — ${g.labelSingkat || g.deskripsi}</option>`).join('')}
+      ${r4.map((g) => `<option value="${g.kode}">${g.nama} · ${g.labelSingkat || g.deskripsi}</option>`).join('')}
     </optgroup>
   `;
+
+  const menu = document.getElementById('regGolonganMenu');
+  if (menu) {
+    const mkOpts = (arr) =>
+      arr
+        .map(
+          (g) => `
+          <button type="button" class="gol-option" role="option" data-action="pick-golongan" data-kode="${escapeHtml(g.kode)}">
+            <span class="gol-opt-main">
+              <span class="gol-opt-name">${escapeHtml(g.nama)}</span>
+              <span class="gol-opt-sub">· ${escapeHtml(g.labelSingkat || g.deskripsi)}</span>
+            </span>
+            <span class="gol-opt-tag ${g.kategori === 'R2' ? 'r2' : 'r4'}">${escapeHtml(g.kategori)}</span>
+          </button>`
+        )
+        .join('');
+    menu.innerHTML = `
+      <div class="gol-group-title">Roda 2 (R2)</div>
+      ${mkOpts(r2)}
+      <div class="gol-group-title">Roda 4 / Lebih (R4+)</div>
+      ${mkOpts(r4)}
+    `;
+  }
+
   updateGuidePreview();
+}
+
+function closeGolonganMenu() {
+  const wrap = document.getElementById('golPickerWrap');
+  const btn = document.getElementById('regGolonganBtn');
+  if (wrap) wrap.classList.remove('open');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function syncGolonganPickerUI(kode) {
+  const info = getGolonganInfo(kode);
+  const lbl = document.getElementById('regGolonganLabel');
+  if (lbl) {
+    lbl.textContent = `${info.nama} · ${info.labelSingkat || info.deskripsi}`;
+  }
+  const menu = document.getElementById('regGolonganMenu');
+  if (menu) {
+    menu.querySelectorAll('.gol-option').forEach((opt) => {
+      const isSel = opt.dataset.kode === info.kode;
+      opt.classList.toggle('selected', isSel);
+      opt.setAttribute('aria-selected', isSel ? 'true' : 'false');
+    });
+  }
 }
 
 function updateGuidePreview() {
   const kode = document.getElementById('regGolongan').value;
   const info = getGolonganInfo(kode);
+  syncGolonganPickerUI(info.kode);
   const descEl = document.getElementById('regGolonganDesc');
   if (descEl) {
     descEl.textContent = `${info.kategori} • ${info.deskripsi}`;
@@ -1669,12 +1717,23 @@ function renderAll() {
 
 // -------------------- DELEGATED CLICK HANDLER (ZERO INLINE ONCLICK / ANTI-XSS) --------------------
 document.addEventListener('click', (e) => {
+  // Tutup custom dropdown Golongan SIM jika klik di luar
+  if (!e.target.closest('#golPickerWrap')) {
+    closeGolonganMenu();
+  }
+
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
   const action = btn.dataset.action;
   const no = btn.dataset.no || '';
 
-  if (action === 'cek-hasil') {
+  if (action === 'pick-golongan') {
+    const kode = btn.dataset.kode || 'C';
+    const sel = document.getElementById('regGolongan');
+    if (sel) sel.value = kode;
+    updateGuidePreview();
+    closeGolonganMenu();
+  } else if (action === 'cek-hasil') {
     openCekHasil(no);
   } else if (action === 'nilai') {
     bukaFormNilai(no);
@@ -1749,6 +1808,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Pemohon events
   document.getElementById('regGolongan')?.addEventListener('change', updateGuidePreview);
+  document.getElementById('regGolonganBtn')?.addEventListener('click', () => {
+    const wrap = document.getElementById('golPickerWrap');
+    const btn = document.getElementById('regGolonganBtn');
+    if (!wrap) return;
+    const willOpen = !wrap.classList.contains('open');
+    wrap.classList.toggle('open', willOpen);
+    if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeGolonganMenu();
+  });
   document.getElementById('btnAutoNo')?.addEventListener('click', () => {
     document.getElementById('regNoUjian').value = generateAutoNoUjian();
   });
@@ -1935,7 +2005,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    navigator.serviceWorker.register('./sw.js?v=19').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=20').catch(() => {});
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {
