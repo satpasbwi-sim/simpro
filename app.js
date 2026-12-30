@@ -1931,7 +1931,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    navigator.serviceWorker.register('./sw.js?v=17').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=18').catch(() => {});
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {

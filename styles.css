@@ -950,8 +950,8 @@ tr:hover td {
 .a5-preview-paper .a5-status-box.tidak { background: #fdecec; border-color: #7f1d1d; color: #7f1d1d; }
 
 .a5-preview-paper .a5-table { width: 100%; border-collapse: collapse; font-size: 8pt; margin-bottom: 3mm; }
-.a5-preview-paper .a5-table th, .a5-preview-paper .a5-table td { border: 0.7pt solid #333; padding: 1.5mm 2mm; text-align: left; }
-.a5-preview-paper .a5-table th { background: #eee; color: #000; }
+.a5-preview-paper .a5-table th, .a5-preview-paper .a5-table td { border: 0.7pt solid #333; padding: 1.5mm 2mm; text-align: left; font-size: inherit; }
+.a5-preview-paper .a5-table th { background: #eee; color: #000; text-transform: none; font-weight: 700; }
 
 .a5-preview-paper .a5-note { border: 0.7pt solid #555; padding: 2mm; font-size: 8pt; margin-bottom: 3mm; }
 .a5-preview-paper .a5-footer-grid { display: flex; justify-content: space-between; align-items: flex-end; gap: 3mm; margin-top: 2mm; }
@@ -1071,6 +1071,7 @@ tr:hover td {
   .a5-preview-paper .a5-table td {
     padding: 4px 5px;
     word-break: break-word;
+    font-size: inherit;
   }
 
   .a5-preview-paper .a5-table .col-no {
@@ -1078,13 +1079,15 @@ tr:hover td {
   }
 
   .a5-preview-paper .a5-table .col-status {
-    width: 74px;
-    font-size: 6.9pt;
+    width: 72px;
+    font-size: 6.8pt;
+    white-space: nowrap;
   }
 
   .a5-preview-paper .a5-table .col-kode {
     width: 48px;
     font-size: 7pt;
+    white-space: nowrap;
   }
 
   .a5-preview-paper .a5-note {
@@ -1274,10 +1277,14 @@ tr:hover td {
     border: 0.7pt solid #333;
     padding: 1.4mm 2mm;
     text-align: left;
+    font-size: inherit;
   }
 
   .a5-table th {
     background: #eee !important;
+    color: #000 !important;
+    text-transform: none;
+    font-weight: 700;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }

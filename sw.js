@@ -1,4 +1,4 @@
-const CACHE_NAME = 'simpro-satpas-bwi-v17';
+const CACHE_NAME = 'simpro-satpas-bwi-v18';
 const ASSETS = [
   './',
   './index.html',
@@ -6,10 +6,10 @@ const ASSETS = [
   './penguji-r4.html',
   './qr-pemohon.html',
   './cetak-massal.html',
-  './styles.css?v=17',
-  './rubrik.js?v=17',
-  './qr.js?v=17',
-  './app.js?v=17',
+  './styles.css?v=18',
+  './rubrik.js?v=18',
+  './qr.js?v=18',
+  './app.js?v=18',
   './manifest.json',
   './manifest-r2.json',
   './manifest-r4.json',
@@ -60,9 +60,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first untuk HTML/JS/CSS/JSON agar tidak pernah terjadi mismatch versi cache
+  // Network-first (revalidasi HTTP cache) untuk HTML/JS/CSS/JSON agar update langsung tampil di HP
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res && res.status === 200 && res.type === 'basic') {
           const clone = res.clone();
