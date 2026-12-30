@@ -211,7 +211,7 @@ function updateSyncIndicator(state, label) {
   const dot = document.getElementById('syncDot');
   const txt = document.getElementById('syncText');
   if (!pill) return;
-  if (activeMode === 'pemohon') {
+  if (activeMode === 'pemohon' || activeMode === 'penguji-r2' || activeMode === 'penguji-r4') {
     pill.style.display = 'none';
     return;
   }
@@ -437,6 +437,10 @@ function applyModeAndPopups() {
       setKategoriFilter('R2');
       const hdrActions = document.getElementById('pengujiHeaderActions');
       if (hdrActions) hdrActions.style.display = 'none';
+      const syncPill = document.getElementById('syncStatusPill');
+      if (syncPill) syncPill.style.display = 'none';
+      const qrBtn = document.getElementById('btnTopQrPemohon');
+      if (qrBtn) qrBtn.style.display = 'none';
       document.getElementById('brandLogo').src = './icon-r2.svg';
       document.getElementById('headerAppTitle').textContent = 'SIMPRO R2';
       document.getElementById('navBtnPenguji').innerHTML = '🏍️ Penilaian Penguji R2 <span class="nav-badge" id="badgeAntrean">0</span>';
@@ -448,6 +452,10 @@ function applyModeAndPopups() {
       setKategoriFilter('R4');
       const hdrActions = document.getElementById('pengujiHeaderActions');
       if (hdrActions) hdrActions.style.display = 'none';
+      const syncPill = document.getElementById('syncStatusPill');
+      if (syncPill) syncPill.style.display = 'none';
+      const qrBtn = document.getElementById('btnTopQrPemohon');
+      if (qrBtn) qrBtn.style.display = 'none';
       document.getElementById('brandLogo').src = './icon-r4.svg';
       document.getElementById('headerAppTitle').textContent = 'SIMPRO R4';
       document.getElementById('navBtnPenguji').innerHTML = '🚗 Penilaian Penguji R4 <span class="nav-badge" id="badgeAntrean">0</span>';
