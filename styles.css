@@ -787,7 +787,7 @@ tr:hover td {
   color: #0b2545;
 }
 
-.choice-btn span {
+.choice-btn > div > span {
   display: block;
   font-size: 0.8rem;
   color: #475569;
