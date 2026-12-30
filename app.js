@@ -200,6 +200,10 @@ function updateSyncIndicator(state, label) {
   const dot = document.getElementById('syncDot');
   const txt = document.getElementById('syncText');
   if (!pill) return;
+  if (activeMode === 'pemohon') {
+    pill.style.display = 'none';
+    return;
+  }
   if (state === 'online') {
     pill.style.display = 'inline-flex';
     dot.classList.remove('offline');
@@ -387,6 +391,17 @@ function applyModeAndPopups() {
     });
     const qrBtn = document.getElementById('btnTopQrPemohon');
     if (qrBtn) qrBtn.style.display = 'none';
+    const syncPill = document.getElementById('syncStatusPill');
+    if (syncPill) syncPill.style.display = 'none';
+    const installBtn = document.getElementById('btnInstallPwa');
+    if (installBtn) installBtn.style.display = 'none';
+    const autoNoBtn = document.getElementById('btnAutoNo');
+    if (autoNoBtn) autoNoBtn.style.display = 'none';
+    const noUjianInput = document.getElementById('regNoUjian');
+    if (noUjianInput) {
+      noUjianInput.value = '';
+      noUjianInput.placeholder = 'Masukkan Nomor Ujian Anda';
+    }
 
     if (cekParam) {
       openCekHasil(cekParam);
@@ -550,7 +565,9 @@ async function handleDaftarSubmit(e) {
   `;
 
   document.getElementById('formDaftar').reset();
-  document.getElementById('regNoUjian').value = generateAutoNoUjian();
+  if (activeMode !== 'pemohon') {
+    document.getElementById('regNoUjian').value = generateAutoNoUjian();
+  }
   updateGuidePreview();
   showToast(`Peserta ${noUjian} berhasil didaftarkan!`);
 }
@@ -1386,6 +1403,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
+    if (activeMode === 'pemohon') return;
     deferredInstallPrompt = e;
     const btn = document.getElementById('btnInstallPwa');
     btn.style.display = 'inline-flex';
