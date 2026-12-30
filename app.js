@@ -24,12 +24,12 @@ const DEFAULT_SETTINGS = {
 
 const GSHEET_PRINT_URLS = {
   R2: {
-    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/1HSrAo0-XVYBCbj3-N2qeMj0bRU8bA5vHMTGpW4n9h60/edit#gid=1136716056',
-    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/1HSrAo0-XVYBCbj3-N2qeMj0bRU8bA5vHMTGpW4n9h60/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=1136716056'
+    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=83680773',
+    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=83680773'
   },
   R4: {
-    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/1HSrAo0-XVYBCbj3-N2qeMj0bRU8bA5vHMTGpW4n9h60/edit#gid=165622112',
-    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/1HSrAo0-XVYBCbj3-N2qeMj0bRU8bA5vHMTGpW4n9h60/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=165622112'
+    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=385669909',
+    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=385669909'
   }
 };
 

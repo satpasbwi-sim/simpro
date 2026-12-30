@@ -5,12 +5,15 @@
  * - Cetak_A5_R4 (Penguji R4: AIPDA SRI HADI UTOMO, S.H.)
  */
 
-const SHEET_DATA = 'Data_Uji_Praktik';
-const SHEET_RUBRIK = 'Master_Rubrik_Kesalahan';
-const SHEET_GOLONGAN = 'Master_Golongan_SIM';
-const SHEET_DASHBOARD = 'Dashboard_Rekap';
-const SHEET_CETAK_R2 = 'Cetak_A5_R2';
-const SHEET_CETAK_R4 = 'Cetak_A5_R4';
+const TARGET_SPREADSHEET_ID = '13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE';
+const SHEET_DATA = 'Data Uji Praktik';
+const SHEET_DATA_ALT = 'Data_Uji_Praktik';
+const SHEET_CETAK_R2 = 'Cetak A5 R2';
+const SHEET_CETAK_R4 = 'Cetak A5 R4';
+
+function getTargetSpreadsheet_() {
+  return SpreadsheetApp.openById(TARGET_SPREADSHEET_ID);
+}
 
 const HEADERS = [
   'No_Ujian',
@@ -307,10 +310,10 @@ function populatePrintSheet_(ss, rec, batasUlang) {
 }
 
 function setupAllTabs() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (!ss) throw new Error('Spreadsheet aktif tidak ditemukan.');
+  const ss = getTargetSpreadsheet_();
+  if (!ss) throw new Error('Spreadsheet tujuan tidak ditemukan.');
 
-  let shData = ss.getSheetByName(SHEET_DATA);
+  let shData = ss.getSheetByName(SHEET_DATA) || ss.getSheetByName(SHEET_DATA_ALT);
   if (!shData) {
     const first = ss.getSheets()[0];
     if (first && first.getLastRow() === 0) {
@@ -328,15 +331,14 @@ function setupAllTabs() {
     shData.setFrozenColumns(2);
   }
 
-  // Pastikan 2 sheet cetak A5 terpisah (R2 & R4) selalu tersedia
   ensurePrintSheet_(ss, 'R2');
   ensurePrintSheet_(ss, 'R4');
   return shData;
 }
 
 function getOrCreateDataSheet_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sh = ss.getSheetByName(SHEET_DATA);
+  const ss = getTargetSpreadsheet_();
+  let sh = ss.getSheetByName(SHEET_DATA) || ss.getSheetByName(SHEET_DATA_ALT);
   if (!sh || sh.getLastRow() === 0) {
     sh = setupAllTabs();
   } else {
@@ -378,7 +380,7 @@ function getPrintLinks_(ss) {
 function doGet(e) {
   try {
     const action = (e && e.parameter && e.parameter.action) || 'list';
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const ss = getTargetSpreadsheet_();
     const sh = getOrCreateDataSheet_();
     const printLinks = getPrintLinks_(ss);
     const values = sh.getDataRange().getValues();
@@ -438,7 +440,7 @@ function doPost(e) {
     }
 
     const rec = body.record;
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const ss = getTargetSpreadsheet_();
     const sh = getOrCreateDataSheet_();
     const values = sh.getDataRange().getValues();
     const targetNo = String(rec.noUjian).trim().toUpperCase();
