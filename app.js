@@ -703,11 +703,11 @@ function populateGolonganSelect() {
   const r2 = GOLONGAN_SIM.filter((g) => g.kategori === 'R2');
   const r4 = GOLONGAN_SIM.filter((g) => g.kategori === 'R4');
   sel.innerHTML = `
-    <optgroup label="🏍️ Roda 2 (R2)">
-      ${r2.map((g) => `<option value="${g.kode}">${g.nama} — ${g.deskripsi}</option>`).join('')}
+    <optgroup label="Roda 2 (R2)">
+      ${r2.map((g) => `<option value="${g.kode}">${g.nama} — ${g.labelSingkat || g.deskripsi}</option>`).join('')}
     </optgroup>
-    <optgroup label="🚗 Roda 4 / Lebih (R4+)">
-      ${r4.map((g) => `<option value="${g.kode}">${g.nama} — ${g.deskripsi}</option>`).join('')}
+    <optgroup label="Roda 4 / Lebih (R4+)">
+      ${r4.map((g) => `<option value="${g.kode}">${g.nama} — ${g.labelSingkat || g.deskripsi}</option>`).join('')}
     </optgroup>
   `;
   updateGuidePreview();
@@ -716,6 +716,10 @@ function populateGolonganSelect() {
 function updateGuidePreview() {
   const kode = document.getElementById('regGolongan').value;
   const info = getGolonganInfo(kode);
+  const descEl = document.getElementById('regGolonganDesc');
+  if (descEl) {
+    descEl.textContent = `${info.kategori} • ${info.deskripsi}`;
+  }
   const badge = document.getElementById('guideBadge');
   badge.textContent = `${info.kategori} • ${info.nama}`;
   badge.className = `badge ${info.kategori === 'R2' ? 'badge-r2' : 'badge-r4'}`;
@@ -1931,7 +1935,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    navigator.serviceWorker.register('./sw.js?v=18').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=19').catch(() => {});
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {

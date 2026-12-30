@@ -271,6 +271,42 @@ input:focus, select:focus, textarea:focus {
   box-shadow: 0 0 0 3px rgba(27, 108, 168, 0.14);
 }
 
+select.select-compact {
+  font-size: 0.84rem;
+  line-height: 1.3;
+  padding: 9px 10px;
+  text-overflow: ellipsis;
+}
+
+select.select-compact option,
+select.select-compact optgroup {
+  font-size: 0.84rem;
+}
+
+.field-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.74rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+@media screen and (max-width: 560px) {
+  select.select-compact {
+    font-size: 0.8rem;
+    padding: 9px 9px;
+  }
+
+  select.select-compact option,
+  select.select-compact optgroup {
+    font-size: 0.8rem;
+  }
+
+  .field-hint {
+    font-size: 0.72rem;
+  }
+}
+
 .input-row {
   display: flex;
   gap: 8px;

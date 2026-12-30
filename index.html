@@ -7,7 +7,7 @@
   <title>SIMPRO — Sistem Penilaian Praktik SIM Online | Satpas Polresta Banyuwangi</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=18" />
+  <link rel="stylesheet" href="./styles.css?v=19" />
 </head>
 <body>
   <!-- TOPBAR -->
@@ -70,11 +70,12 @@
             <div class="grid-2">
               <div class="form-group">
                 <label for="regGolongan">Golongan SIM *</label>
-                <select id="regGolongan" required></select>
+                <select id="regGolongan" class="select-compact" required></select>
+                <small id="regGolonganDesc" class="field-hint"></small>
               </div>
               <div class="form-group">
                 <label for="regPermohonan">Jenis / Tahap Ujian *</label>
-                <select id="regPermohonan" required>
+                <select id="regPermohonan" class="select-compact" required>
                   <option value="SIM Baru">SIM Baru (Uji ke-1)</option>
                   <option value="Peningkatan Golongan">Peningkatan Golongan</option>
                   <option value="Ujian Ulang ke-1">Ujian Ulang ke-1 (14 Hari Kerja)</option>
@@ -554,8 +555,8 @@
 
   <div class="toast no-print" id="toast"></div>
 
-  <script src="./qr.js?v=18"></script>
-  <script src="./rubrik.js?v=18"></script>
-  <script src="./app.js?v=18"></script>
+  <script src="./qr.js?v=19"></script>
+  <script src="./rubrik.js?v=19"></script>
+  <script src="./app.js?v=19"></script>
 </body>
 </html>
