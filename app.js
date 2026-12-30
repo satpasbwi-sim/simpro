@@ -445,16 +445,19 @@ function applyModeAndPopups() {
       ? settings.pengujiR4Default
       : '';
 
+    if (isR2 || isR4) {
+      ['pengujiHeaderActions', 'syncStatusPill', 'btnTopQrPemohon', 'btnClosePengujiPopup', 'cardBatchPrint', 'cardQuickLinks', 'cardSettings'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+      });
+      const rekapGrid = document.getElementById('rekapGrid2');
+      if (rekapGrid) rekapGrid.style.gridTemplateColumns = '1fr';
+      const navRekap = document.getElementById('navBtnRekap');
+      if (navRekap) navRekap.textContent = '📊 Rekap';
+    }
+
     if (isR2) {
       setKategoriFilter('R2');
-      const hdrActions = document.getElementById('pengujiHeaderActions');
-      if (hdrActions) hdrActions.style.display = 'none';
-      const syncPill = document.getElementById('syncStatusPill');
-      if (syncPill) syncPill.style.display = 'none';
-      const qrBtn = document.getElementById('btnTopQrPemohon');
-      if (qrBtn) qrBtn.style.display = 'none';
-      const closePopupBtn = document.getElementById('btnClosePengujiPopup');
-      if (closePopupBtn) closePopupBtn.style.display = 'none';
       document.getElementById('brandLogo').src = './icon-r2.svg';
       document.getElementById('headerAppTitle').textContent = 'SIMPRO R2';
       document.getElementById('navBtnPenguji').innerHTML = '🏍️ Penilaian Penguji R2 <span class="nav-badge" id="badgeAntrean">0</span>';
@@ -464,14 +467,6 @@ function applyModeAndPopups() {
       document.getElementById('pengujiPopupTitle').textContent = 'SIMPRO R2 • Penilaian Penguji';
     } else if (isR4) {
       setKategoriFilter('R4');
-      const hdrActions = document.getElementById('pengujiHeaderActions');
-      if (hdrActions) hdrActions.style.display = 'none';
-      const syncPill = document.getElementById('syncStatusPill');
-      if (syncPill) syncPill.style.display = 'none';
-      const qrBtn = document.getElementById('btnTopQrPemohon');
-      if (qrBtn) qrBtn.style.display = 'none';
-      const closePopupBtn = document.getElementById('btnClosePengujiPopup');
-      if (closePopupBtn) closePopupBtn.style.display = 'none';
       document.getElementById('brandLogo').src = './icon-r4.svg';
       document.getElementById('headerAppTitle').textContent = 'SIMPRO R4';
       document.getElementById('navBtnPenguji').innerHTML = '🚗 Penilaian Penguji R4 <span class="nav-badge" id="badgeAntrean">0</span>';

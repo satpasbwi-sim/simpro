@@ -38,7 +38,7 @@
       <button class="nav-btn" data-tab="cek-hasil">🔍 Cek Hasil Peserta</button>
       <button class="nav-btn officer-only" data-tab="penguji" id="navBtnPenguji">👮 Penilaian Penguji <span class="nav-badge" id="badgeAntrean">0</span></button>
       <button class="nav-btn officer-only" data-tab="monitor">📋 Hasil Ujian Praktik</button>
-      <button class="nav-btn officer-only" data-tab="rekap">📊 Rekap &amp; Pengaturan</button>
+      <button class="nav-btn officer-only" data-tab="rekap" id="navBtnRekap">📊 Rekap &amp; Pengaturan</button>
     </div>
   </nav>
 
@@ -308,7 +308,7 @@
       </div>
 
       <!-- Cetak Massal A5 (Banyak Peserta Sekaligus) -->
-      <div class="card">
+      <div class="card" id="cardBatchPrint">
         <div class="card-title">
           <span>🖨️ Cetak Massal A5 (Banyak Peserta Sekaligus)</span>
           <span class="badge badge-r2" id="batchCountBadge">0 lembar A5</span>
@@ -345,7 +345,7 @@
       </div>
 
       <!-- Akses Cepat Versi PWA & Poster QR -->
-      <div class="card">
+      <div class="card" id="cardQuickLinks">
         <div class="card-title">🔗 Tautan Cepat Aplikasi &amp; QR Code</div>
         <p class="card-sub">Buka tampilan QR Code untuk meja pendaftaran pemohon, atau buka versi PWA khusus Penguji R2 dan Penguji R4.</p>
         <div class="btn-group">
@@ -360,14 +360,14 @@
         </div>
       </div>
 
-      <div class="grid-2">
+      <div class="grid-2" id="rekapGrid2">
         <div class="card">
           <div class="card-title">📊 Analisis Kesalahan Terbanyak</div>
           <p class="card-sub">Membantu Satpas mengevaluasi titik lintasan yang paling sering gagal dilalui pemohon.</p>
           <div id="topMistakesList"></div>
         </div>
 
-        <div class="card">
+        <div class="card" id="cardSettings">
           <div class="card-title">⚙️ Pengaturan Satpas, Template Cetak A5 &amp; Google Sheets</div>
           <p class="card-sub">Ubah langsung teks Kop, Judul, dan Keterangan hasil cetak A5 di sini, atau edit dokumen master A5 di Google Drive.</p>
 

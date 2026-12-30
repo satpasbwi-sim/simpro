@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cetak Massal A5 — SIMPRO Satpas Polresta Banyuwangi</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+  <style>
+    .batch-bar {
+      background: linear-gradient(135deg, #081d38, #134074);
+      color: #fff;
+      padding: 14px 18px;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+    }
+    .batch-bar-inner {
+      max-width: 900px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .batch-controls {
+      max-width: 900px;
+      margin: 14px auto;
+      padding: 0 14px;
+    }
+    .batch-preview-list {
+      max-width: 900px;
+      margin: 16px auto 48px;
+      padding: 0 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+    }
+    .batch-page-label {
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: var(--navy);
+      background: #e2e8f0;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 6px;
+      display: inline-block;
+    }
+  </style>
+</head>
+<body>
+  <header class="batch-bar no-print">
+    <div class="batch-bar-inner">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <img src="./icon.svg" alt="SIMPRO" style="width:38px; height:38px; border-radius:9px;" />
+        <div>
+          <strong style="font-size:1.05rem;">SIMPRO — Cetak Massal A5 (Google Sheets)</strong>
+          <div style="font-size:0.76rem; color:#cbd5e1;">Satpas Polresta Banyuwangi - Pokja Praktik SIM</div>
+        </div>
+      </div>
+      <div class="btn-group">
+        <button type="button" class="btn btn-gold" id="btnDoPrintAll">🖨️ Print Semua Lembar A5 (<span id="lblCount">0</span>)</button>
+        <a class="btn btn-outline btn-sm" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit" style="background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.3); text-decoration:none;">← Kembali ke GSheet</a>
+      </div>
+    </div>
+  </header>
+
+  <section class="batch-controls no-print">
+    <div class="card" style="margin-bottom:0;">
+      <div class="grid-4">
+        <div class="form-group" style="margin:0;">
+          <label for="fTgl">Tanggal Ujian</label>
+          <select id="fTgl">
+            <option value="HARI INI">Hari Ini</option>
+            <option value="SEMUA">Semua Tanggal</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label for="fKat">Kategori</label>
+          <select id="fKat">
+            <option value="SEMUA">Semua (R2 &amp; R4)</option>
+            <option value="R2">Roda 2 (R2)</option>
+            <option value="R4">Roda 4 (R4)</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label for="fStatus">Status Kelulusan</label>
+          <select id="fStatus">
+            <option value="SEMUA">Semua Sudah Dinilai</option>
+            <option value="LULUS">LULUS saja</option>
+            <option value="TIDAK LULUS">TIDAK LULUS saja</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin:0; display:flex; align-items:flex-end;">
+          <button type="button" class="btn btn-primary btn-block" id="btnReloadData">🔄 Muat Ulang GSheet</button>
+        </div>
+      </div>
+      <div id="statusMsg" class="alert alert-info" style="margin:12px 0 0;">Memuat data terbaru dari Google Sheets...</div>
+    </div>
+  </section>
+
+  <section class="batch-preview-list no-print" id="previewList"></section>
+
+  <!-- Area Cetak A5 Multi-Halaman -->
+  <section id="printArea" aria-label="Area Cetak Massal A5"></section>
+
+  <script src="./qr.js"></script>
+  <script src="./rubrik.js"></script>
+  <script>
+    const GAS_URL = 'https://script.google.com/macros/s/AKfycbx1VIrTmG13f1SU8WO-uI4Dk5sPZ1xj6YdYzRE_aCsD3gilm4JrumzeIPuxY4mtyysWVA/exec';
+    let allRecords = [];
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function fmtDateTime(iso) {
+      if (!iso) return '-';
+      return new Date(iso).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function fmtDate(d) {
+      return (typeof d === 'string' ? new Date(d) : d).toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+    }
+
+    function buildSheetHtml(rec) {
+      const info = getGolonganInfo(rec.golongan);
+      const isR2 = rec.kategori === 'R2';
+      const isLulus = rec.status === 'LULUS';
+      const cekUrl = 'https://satpasbwi-sim.github.io/simpro/index.html?mode=pemohon&cek=' + encodeURIComponent(rec.noUjian);
+      const codeSet = new Set(rec.kesalahan || []);
+      const kesalahanObjs = (rec.kesalahan || []).map((k) => findKesalahanByKode(k)).filter(Boolean);
+      const batasUlang = !isLulus ? hitungBatasUjianUlang(rec.waktuApprove || rec.waktuDaftar) : null;
+      const hasAny = (arr) => arr.some((c) => codeSet.has(c));
+
+      const materiChecks = isR2
+        ? [
+            { nama: 'Uji Pengereman / Keseimbangan (30 km/jam, Kaki Kiri & Tengok Kanan Belakang)', fail: hasAny(['R2-01', 'R2-02', 'R2-03', 'R2-04', 'RD-01', 'RD-02']) },
+            { nama: 'Uji U-Turn Menghindari Hambatan (Kaki Tetap di Footstep)', fail: hasAny(['R2-05', 'R2-06', 'RD-03']) },
+            { nama: 'Uji Tikungan Kombinasi / Lintasan Huruf S', fail: hasAny(['R2-07', 'R2-08']) },
+            { nama: 'Uji Rem Menghindar (Sesuai Isyarat Arah & Konfirmasi Keselamatan)', fail: hasAny(['R2-09', 'R2-10', 'R2-11', 'RD-04']) }
+          ]
+        : [
+            { nama: 'Keselamatan Wajib (Sabuk Keselamatan / Seatbelt)', fail: hasAny(['R4-01', 'RDI-01']) },
+            { nama: 'Uji Maju & Mundur Jalur Sempit (Mundur Wajib Lewat Kaca Spion)', fail: hasAny(['R4-02', 'R4-03', 'R4-04', 'RDI-02', 'RDI-03']) },
+            { nama: 'Uji Slalom / Zig-Zag Maju & Mundur', fail: hasAny(['R4-05', 'R4-06']) },
+            { nama: 'Uji Parkir Seri & Parkir Paralel', fail: hasAny(['R4-07', 'R4-08', 'R4-09', 'RDI-04']) },
+            { nama: 'Uji Berhenti di Tanjakan & Turunan 15° (Tanpa Mundur / Mati Mesin)', fail: hasAny(['R4-10', 'R4-11', 'R4-12', 'R4-13', 'RDI-05', 'RDI-06']) }
+          ];
+
+      const materiRows = materiChecks.map((m, i) => `
+        <tr>
+          <td style="width:7%; text-align:center;">${i + 1}</td>
+          <td>${esc(m.nama)}</td>
+          <td style="width:22%; text-align:center; font-weight:700; color:${m.fail ? '#991b1b' : '#15803d'};">${m.fail ? 'TIDAK LULUS' : 'LULUS'}</td>
+        </tr>`).join('');
+
+      const detailErrors = isLulus
+        ? `<div class="a5-note" style="font-style:italic; text-align:center;">Nihil — Peserta tidak melakukan kesalahan pada seluruh materi ujian praktik ${isR2 ? 'R2' : 'R4'}.</div>`
+        : `<table class="a5-table">
+            <thead><tr><th style="width:14%; text-align:center;">Kode</th><th>Rincian Kesalahan yang Dilanggar</th></tr></thead>
+            <tbody>${kesalahanObjs.map((k) => `<tr><td style="text-align:center;"><strong>${esc(k.kode)}</strong></td><td>${esc(k.teks)}</td></tr>`).join('')}</tbody>
+          </table>`;
+
+      const tindak = isLulus
+        ? `<strong>Keterangan:</strong> Peserta dinyatakan <strong>LULUS</strong> Uji Praktik ${esc(info.nama)} (${isR2 ? 'R2' : 'R4'}) dan berhak melanjutkan ke tahapan penerbitan/pencetakan SIM di Satpas Polresta Banyuwangi.`
+        : `<strong>Kesempatan Ujian Ulang:</strong> Sesuai Pasal 19 ayat (4) Perpol No. 5/2021 &amp; Kep/105/VIII/2023 Huruf M, peserta diberi kesempatan ujian ulang maks. <strong>2 (dua) kali</strong> dalam <strong>14 hari kerja</strong> (batas s.d. <strong>${esc(fmtDate(batasUlang))}</strong>).`;
+
+      const defPenguji = isR2 ? 'AIPTU BAKHRUL ILMI, S.H.' : 'AIPDA SRI HADI UTOMO, S.H.';
+
+      return `
+        <div class="a5-sheet">
+          <div>
+            <div class="a5-kop">
+              <div class="kop-line2">Satpas Polresta Banyuwangi - Pokja Praktik SIM</div>
+              <div class="kop-line3">Jl. Brawijaya No. 21 Banyuwangi • SIMPRO (Sistem Penilaian Praktik SIM Online)</div>
+            </div>
+            <div class="a5-title">
+              <h2>LEMBAR HASIL UJIAN PRAKTIK SIM — ${isR2 ? 'RODA 2 (R2)' : 'RODA 4 (R4)'}</h2>
+              <small>Dasar: Perpol No. 5/2021 jo. Perpol No. 2/2023 &amp; Kep Kakorlantas Polri No. Kep/105/VIII/2023</small>
+            </div>
+            <table class="a5-meta">
+              <tr>
+                <td style="width:24%;"><strong>No. Ujian</strong></td><td style="width:28%;">: ${esc(rec.noUjian)}</td>
+                <td style="width:22%;"><strong>Golongan SIM</strong></td><td>: ${esc(info.nama)} (${rec.kategori})</td>
+              </tr>
+              <tr>
+                <td><strong>Nama Pemohon</strong></td><td>: ${esc(rec.nama)}</td>
+                <td><strong>Tahap Ujian</strong></td><td>: ${esc(rec.permohonan)}</td>
+              </tr>
+              <tr>
+                <td><strong>Tanggal / Jam</strong></td><td>: ${fmtDateTime(rec.waktuApprove || rec.waktuDaftar)}</td>
+                <td><strong>Kode Verifikasi</strong></td><td>: ${esc(rec.kodeVerifikasi || '-')}</td>
+              </tr>
+            </table>
+            <div class="a5-status-box ${isLulus ? 'lulus' : 'tidak'}">HASIL UJIAN PRAKTIK ${isR2 ? 'R2' : 'R4'}: ${esc(rec.status)}</div>
+            <table class="a5-table">
+              <thead><tr><th style="text-align:center;">No</th><th>${isR2 ? 'Materi Uji Sirkuit Roda 2 (R2)' : 'Materi Uji Lapangan Roda 4 (R4)'}</th><th style="text-align:center;">Status</th></tr></thead>
+              <tbody>${materiRows}</tbody>
+            </table>
+            ${detailErrors}
+            ${rec.catatan ? `<div class="a5-note"><strong>Catatan Penguji:</strong> ${esc(rec.catatan)}</div>` : ''}
+            <div class="a5-note" style="background:#f9fafb;">${tindak}</div>
+          </div>
+          <div class="a5-footer-grid">
+            <div class="a5-sig-col" style="flex:1.4;">
+              <div>Disetujui / Penguji ${isR2 ? 'R2' : 'R4'},</div>
+              <div class="a5-sig-space"></div>
+              <div style="font-weight:700; text-decoration:underline;">${esc(rec.penguji1Nama || defPenguji)}</div>
+              <div>${rec.penguji1Nrp ? 'NRP ' + esc(rec.penguji1Nrp) : ''}</div>
+            </div>
+            <div class="a5-qr-col">
+              ${generateQRSvg(cekUrl, 96)}
+              <div><strong>QR Cek Hasil</strong><br/>${esc(rec.noUjian)}</div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function renderFiltered() {
+      const tgl = document.getElementById('fTgl').value;
+      const kat = document.getElementById('fKat').value;
+      const st = document.getElementById('fStatus').value;
+      const today = new Date().toLocaleDateString('en-CA');
+
+      const list = allRecords.filter((r) => {
+        if (r.status === 'MENUNGGU') return false;
+        if (kat !== 'SEMUA' && r.kategori !== kat) return false;
+        if (st !== 'SEMUA' && r.status !== st) return false;
+        if (tgl === 'HARI INI') {
+          const ref = r.waktuApprove || r.waktuDaftar;
+          const d = ref ? new Date(ref).toLocaleDateString('en-CA') : '';
+          if (d !== today) return false;
+        }
+        return true;
+      });
+
+      document.getElementById('lblCount').textContent = list.length;
+      const msg = document.getElementById('statusMsg');
+      if (list.length === 0) {
+        msg.className = 'alert alert-warn';
+        msg.innerHTML = 'Tidak ada data peserta yang cocok dengan filter di atas. Coba ubah filter Tanggal menjadi <strong>Semua Tanggal</strong>.';
+        document.getElementById('previewList').innerHTML = '';
+        document.getElementById('printArea').innerHTML = '';
+        return;
+      }
+
+      msg.className = 'alert alert-ok';
+      msg.innerHTML = `Siap dicetak: <strong>${list.length} lembar A5</strong> (1 peserta = 1 halaman A5 penuh). Klik tombol kuning <strong>🖨️ Print Semua Lembar A5</strong> di kanan atas, pilih ukuran kertas <strong>A5</strong>.`;
+
+      const sheets = list.map((r) => buildSheetHtml(r));
+      document.getElementById('printArea').innerHTML = sheets.join('');
+      document.getElementById('previewList').innerHTML = sheets
+        .map((html, idx) => `
+          <div style="width:100%; display:flex; flex-direction:column; align-items:center;">
+            <span class="batch-page-label">Halaman ${idx + 1} dari ${list.length} • ${esc(list[idx].noUjian)} — ${esc(list[idx].nama)} (${esc(list[idx].status)})</span>
+            <div class="a5-preview-paper">${html}</div>
+          </div>`)
+        .join('');
+    }
+
+    async function loadData() {
+      const msg = document.getElementById('statusMsg');
+      msg.className = 'alert alert-info';
+      msg.textContent = 'Mengambil data live terbaru dari Google Sheets...';
+      try {
+        const res = await fetch(`${GAS_URL}?action=list`);
+        const json = await res.json();
+        if (json && json.ok && Array.isArray(json.records)) {
+          allRecords = json.records;
+          renderFiltered();
+        } else {
+          msg.className = 'alert alert-warn';
+          msg.textContent = 'Gagal membaca data dari Google Sheets.';
+        }
+      } catch (e) {
+        msg.className = 'alert alert-warn';
+        msg.textContent = 'Tidak dapat terhubung ke Google Sheets. Periksa koneksi internet Anda.';
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const p = new URLSearchParams(window.location.search);
+      const pKat = (p.get('kat') || 'SEMUA').toUpperCase();
+      const pStatus = (p.get('status') || 'SEMUA').toUpperCase();
+      const pTgl = (p.get('tgl') || 'SEMUA').toUpperCase();
+
+      if (['SEMUA', 'R2', 'R4'].includes(pKat)) document.getElementById('fKat').value = pKat;
+      if (['SEMUA', 'LULUS', 'TIDAK LULUS'].includes(pStatus)) document.getElementById('fStatus').value = pStatus;
+      if (['HARI INI', 'SEMUA'].includes(pTgl)) document.getElementById('fTgl').value = pTgl;
+
+      ['fTgl', 'fKat', 'fStatus'].forEach((id) => {
+        document.getElementById(id).addEventListener('change', renderFiltered);
+      });
+      document.getElementById('btnReloadData').addEventListener('click', loadData);
+      document.getElementById('btnDoPrintAll').addEventListener('click', () => {
+        if (!document.getElementById('printArea').innerHTML.trim()) return;
+        window.print();
+      });
+
+      loadData();
+    });
+  </script>
+</body>
+</html>

@@ -1,10 +1,11 @@
-const CACHE_NAME = 'simpro-satpas-bwi-v13';
+const CACHE_NAME = 'simpro-satpas-bwi-v14';
 const ASSETS = [
   './',
   './index.html',
   './penguji-r2.html',
   './penguji-r4.html',
   './qr-pemohon.html',
+  './cetak-massal.html',
   './styles.css',
   './rubrik.js',
   './qr.js',
