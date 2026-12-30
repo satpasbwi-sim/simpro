@@ -215,6 +215,15 @@ function ensurePrintSheet_(ss, kategori) {
   return sh;
 }
 
+function findRowByText_(values, colIdx, prefix) {
+  const target = String(prefix).toLowerCase();
+  for (let i = 0; i < values.length; i++) {
+    const val = String(values[i][colIdx] || '').trim().toLowerCase();
+    if (val === target || val.indexOf(target) === 0) return i + 1;
+  }
+  return -1;
+}
+
 function populatePrintSheet_(ss, rec, batasUlang) {
   const isR2 = String(rec.kategori || '').toUpperCase() === 'R2';
   const sh = ensurePrintSheet_(ss, isR2 ? 'R2' : 'R4');
@@ -227,14 +236,31 @@ function populatePrintSheet_(ss, rec, batasUlang) {
     ? Utilities.formatDate(new Date(rec.waktuApprove || rec.waktuDaftar), tz, 'dd MMM yyyy, HH:mm')
     : '-';
 
-  sh.getRange('C8').setValue(rec.noUjian || '-');
-  sh.getRange('E8').setValue('SIM ' + String(rec.golongan || '').replace('_', ' ') + ' (' + (isR2 ? 'R2' : 'R4') + ')');
-  sh.getRange('C9').setValue(rec.nama || '-');
-  sh.getRange('E9').setValue(rec.permohonan || '-');
-  sh.getRange('C10').setValue(tglStr);
-  sh.getRange('E10').setValue(rec.kodeVerifikasi || '-');
+  // Deteksi baris secara dinamis agar aman jika user menambah/menghapus baris kop atau logo
+  const allVals = sh.getRange(1, 1, Math.max(sh.getLastRow(), 32), 5).getValues();
+  const rNoUjian = findRowByText_(allVals, 0, 'No. Ujian');
+  const rHasil = findRowByText_(allVals, 0, 'HASIL UJIAN PRAKTIK');
+  const rMateriHdr = findRowByText_(allVals, 0, 'No');
+  const rRincian = findRowByText_(allVals, 0, 'Rincian Kesalahan');
+  let rSig = -1;
+  for (let i = 0; i < allVals.length; i++) {
+    if (String(allVals[i][2] || '').toLowerCase().indexOf('disetujui') >= 0 ||
+        String(allVals[i][0] || '').toLowerCase().indexOf('disetujui') >= 0) {
+      rSig = i + 1;
+      break;
+    }
+  }
 
-  const statusCell = sh.getRange('A12:E12');
+  const rowMeta = rNoUjian > 0 ? rNoUjian : 7;
+  sh.getRange(rowMeta, 3).setValue(rec.noUjian || '-');
+  sh.getRange(rowMeta, 5).setValue('SIM ' + String(rec.golongan || '').replace('_', ' ') + ' (' + (isR2 ? 'R2' : 'R4') + ')');
+  sh.getRange(rowMeta + 1, 3).setValue(rec.nama || '-');
+  sh.getRange(rowMeta + 1, 5).setValue(rec.permohonan || '-');
+  sh.getRange(rowMeta + 2, 3).setValue(tglStr);
+  sh.getRange(rowMeta + 2, 5).setValue(rec.kodeVerifikasi || '-');
+
+  const rowStatus = rHasil > 0 ? rHasil : rowMeta + 4;
+  const statusCell = sh.getRange(rowStatus, 1, 1, 5);
   statusCell.setValue('HASIL UJIAN PRAKTIK ' + (isR2 ? 'R2' : 'R4') + ': ' + (rec.status || 'MENUNGGU'));
   if (isLulus) {
     statusCell.setBackground('#DCFCE7').setFontColor('#14532D');
@@ -262,8 +288,9 @@ function populatePrintSheet_(ss, rec, batasUlang) {
         hasAny(['R4-10', 'R4-11', 'R4-12', 'R4-13', 'RDI-05', 'RDI-06'])
       ];
 
+  const rowMateriStart = rMateriHdr > 0 ? rMateriHdr + 1 : rowStatus + 3;
   for (let i = 0; i < materiChecks.length; i++) {
-    const cell = sh.getRange(15 + i, 5);
+    const cell = sh.getRange(rowMateriStart + i, 5);
     if (rec.status === 'MENUNGGU') {
       cell.setValue('-').setFontColor('#475569').setBackground('#FFFFFF');
     } else if (materiChecks[i]) {
@@ -273,29 +300,34 @@ function populatePrintSheet_(ss, rec, batasUlang) {
     }
   }
 
-  // Rincian kesalahan
+  // Rincian kesalahan, catatan, dan keterangan tindak lanjut
+  const rowDetail = rRincian > 0 ? rRincian + 1 : rowMateriStart + 7;
   if (codes.length === 0) {
-    sh.getRange('A22:E22').setValue('Nihil — Peserta tidak melakukan kesalahan pada seluruh materi ujian praktik.');
+    sh.getRange(rowDetail, 1).setValue('Nihil — Peserta tidak melakukan kesalahan pada seluruh materi ujian praktik.');
   } else {
     const lines = codes.map((c, idx) => (idx + 1) + '. [' + c + '] ' + (RUBRIK_MAP[c] || c));
-    sh.getRange('A22:E22').setValue(lines.join('\n'));
+    sh.getRange(rowDetail, 1).setValue(lines.join('\n'));
   }
 
-  sh.getRange('A23:E23').setValue('Catatan Penguji: ' + (rec.catatan || '-'));
+  sh.getRange(rowDetail + 1, 1).setValue('Catatan Penguji: ' + (rec.catatan || '-'));
   const tindak = isLulus
     ? 'Keterangan: Peserta dinyatakan LULUS Uji Praktik ' + (isR2 ? 'R2' : 'R4') + ' dan berhak melanjutkan ke tahapan pencetakan SIM di Satpas Polresta Banyuwangi.'
     : 'Kesempatan Ujian Ulang: Sesuai Perpol 5/2021 Ps. 19 ayat (4) & Kep/105/VIII/2023 Huruf M, ujian ulang maks. 2x dalam 14 hari kerja (batas s.d. ' + (batasUlang || '-') + ').';
-  sh.getRange('A24:E24').setValue(tindak);
+  sh.getRange(rowDetail + 2, 1).setValue(tindak);
 
+  // Blok 1 Penguji (sesuai layout terbaru di Cetak A5 R2 & R4: posisi tengah C:D + QR di E)
+  const rowSigHdr = rSig > 0 ? rSig : rowDetail + 4;
   const defP1 = isR2 ? 'AIPTU BAKHRUL ILMI, S.H.' : 'AIPDA SRI HADI UTOMO, S.H.';
-  sh.getRange('A29:B29').setValue(rec.penguji1Nama || defP1);
-  sh.getRange('A30:B30').setValue(rec.penguji1Nrp ? 'NRP ' + rec.penguji1Nrp : '');
-  sh.getRange('C29:D29').setValue(rec.penguji2Nama || '........................................');
-  sh.getRange('C30:D30').setValue(rec.penguji2Nrp ? 'NRP ' + rec.penguji2Nrp : '');
+  sh.getRange(rowSigHdr, 1, 1, 2).clearContent();
+  sh.getRange(rowSigHdr, 3).setValue(isR2 ? 'Disetujui / Penguji R2,' : 'Disetujui / Penguji R4,');
+  sh.getRange(rowSigHdr + 3, 1, 1, 2).clearContent();
+  sh.getRange(rowSigHdr + 4, 1, 1, 2).clearContent();
+  sh.getRange(rowSigHdr + 3, 3).setValue(rec.penguji1Nama || defP1);
+  sh.getRange(rowSigHdr + 4, 3).setValue(rec.penguji1Nrp ? 'NRP ' + rec.penguji1Nrp : '');
 
-  // QR Code langsung di Sheet E27:E30
+  // QR Code langsung di Sheet kolom E
   const cekUrl = 'https://satpasbwi-sim.github.io/simpro/index.html?mode=pemohon&cek=' + encodeURIComponent(rec.noUjian || '');
-  sh.getRange('E27').setFormula('=IMAGE("https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=" & ENCODEURL("' + cekUrl + '"))');
+  sh.getRange(rowSigHdr + 1, 5).setFormula('=IMAGE("https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=" & ENCODEURL("' + cekUrl + '"))');
 
   SpreadsheetApp.flush();
 

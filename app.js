@@ -8,10 +8,10 @@ const STORAGE_KEY = 'simpro_records_v1';
 const SETTINGS_KEY = 'simpro_settings_v1';
 
 const DEFAULT_SETTINGS = {
-  kopBaris1: 'KEPOLISIAN NEGARA REPUBLIK INDONESIA',
+  kopBaris1: '',
   namaSatpas: 'Satpas Polresta Banyuwangi - Pokja Praktik SIM',
-  alamatSatpas: 'Jl. Brawijaya No. 21 Banyuwangi • Pelayanan Uji Praktik SIM',
-  judulA5: 'LEMBAR HASIL PENILAIAN UJIAN PRAKTIK SIM',
+  alamatSatpas: 'Jl. Brawijaya No. 21 Banyuwangi • SIMPRO (Sistem Penilaian Praktik SIM Online)',
+  judulA5: 'LEMBAR HASIL UJIAN PRAKTIK SIM',
   pin: '1234',
   gasUrl: 'https://script.google.com/macros/s/AKfycbx1VIrTmG13f1SU8WO-uI4Dk5sPZ1xj6YdYzRE_aCsD3gilm4JrumzeIPuxY4mtyysWVA/exec',
   pengujiR2Default: 'AIPTU BAKHRUL ILMI, S.H.',
@@ -787,11 +787,11 @@ function bukaFormNilai(noUjian) {
   document.getElementById('nilaiCatatan').value = rec.catatan || '';
   document.getElementById('penguji1Nama').value = rec.penguji1Nama || defExaminer.nama;
   document.getElementById('penguji1Nrp').value = rec.penguji1Nrp || defExaminer.nrp;
-  document.getElementById('penguji2Nama').value = rec.penguji2Nama || settings.lastPenguji2Nama || '';
-  document.getElementById('penguji2Nrp').value = rec.penguji2Nrp || settings.lastPenguji2Nrp || '';
+
+  const titleEl = document.getElementById('approvalBlockTitle');
+  if (titleEl) titleEl.textContent = `✍️ Approval & Pengesahan Penguji ${rec.kategori}`;
 
   sigPad1.loadDataUrl(rec.ttd1 || '');
-  sigPad2.loadDataUrl(rec.ttd2 || '');
 
   renderRubrikChecklist(rec.golongan, !!rec.sertakanRuasJalan, rec.kesalahan || []);
   document.getElementById('formPenilaianCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -866,11 +866,9 @@ async function simpanApproval(andPrint = false) {
 
   const p1Nama = document.getElementById('penguji1Nama').value.trim();
   const p1Nrp = document.getElementById('penguji1Nrp').value.trim();
-  const p2Nama = document.getElementById('penguji2Nama').value.trim();
-  const p2Nrp = document.getElementById('penguji2Nrp').value.trim();
 
   if (!p1Nama) {
-    showToast('Mohon isi nama Penguji I terlebih dahulu.');
+    showToast('Mohon isi nama Penguji terlebih dahulu.');
     return;
   }
 
@@ -886,10 +884,10 @@ async function simpanApproval(andPrint = false) {
     catatan: document.getElementById('nilaiCatatan').value.trim(),
     penguji1Nama: p1Nama,
     penguji1Nrp: p1Nrp,
-    penguji2Nama: p2Nama,
-    penguji2Nrp: p2Nrp,
+    penguji2Nama: '',
+    penguji2Nrp: '',
     ttd1: sigPad1.toDataUrl(),
-    ttd2: sigPad2.toDataUrl(),
+    ttd2: '',
     waktuApprove: nowIso,
     kodeVerifikasi: records[idx].kodeVerifikasi || generateVerifyCode(records[idx].noUjian)
   };
@@ -984,7 +982,7 @@ function buildA5SheetHtml(rec) {
     <div class="a5-sheet">
       <div>
         <div class="a5-kop">
-          <div class="kop-line1">${escapeHtml(settings.kopBaris1 || DEFAULT_SETTINGS.kopBaris1)}</div>
+          ${settings.kopBaris1 ? `<div class="kop-line1">${escapeHtml(settings.kopBaris1)}</div>` : ''}
           <div class="kop-line2">${escapeHtml(settings.namaSatpas)}</div>
           <div class="kop-line3">${escapeHtml(settings.alamatSatpas)}</div>
         </div>
@@ -1040,23 +1038,16 @@ function buildA5SheetHtml(rec) {
       </div>
 
       <div class="a5-footer-grid">
-        <div class="a5-sig-col">
-          <div>Disetujui / Penguji Praktik ${isR2 ? 'R2' : 'R4'},</div>
-          ${rec.ttd1 ? `<img class="a5-sig-img" src="${rec.ttd1}" alt="TTD Penguji 1" />` : '<div class="a5-sig-space"></div>'}
-          <div style="font-weight:700; text-decoration:underline;">${escapeHtml(rec.penguji1Nama || '..........................')}</div>
+        <div class="a5-sig-col" style="flex:1.4;">
+          <div>Disetujui / Penguji ${isR2 ? 'R2' : 'R4'},</div>
+          ${rec.ttd1 ? `<img class="a5-sig-img" src="${rec.ttd1}" alt="TTD Penguji" />` : '<div class="a5-sig-space"></div>'}
+          <div style="font-weight:700; text-decoration:underline;">${escapeHtml(rec.penguji1Nama || (isR2 ? settings.pengujiR2Default : settings.pengujiR4Default))}</div>
           <div>${rec.penguji1Nrp ? 'NRP ' + escapeHtml(rec.penguji1Nrp) : ''}</div>
-        </div>
-
-        <div class="a5-sig-col">
-          <div>Mengetahui / Penguji II,</div>
-          ${rec.ttd2 ? `<img class="a5-sig-img" src="${rec.ttd2}" alt="TTD Penguji 2" />` : '<div class="a5-sig-space"></div>'}
-          <div style="font-weight:700; text-decoration:underline;">${escapeHtml(rec.penguji2Nama || '..........................')}</div>
-          <div>${rec.penguji2Nrp ? 'NRP ' + escapeHtml(rec.penguji2Nrp) : ''}</div>
         </div>
 
         <div class="a5-qr-col">
           ${generateQRSvg(cekUrl, 96)}
-          <div><strong>Scan Cek Digital</strong><br/>${escapeHtml(rec.noUjian)}</div>
+          <div><strong>QR Cek Hasil</strong><br/>${escapeHtml(rec.noUjian)}</div>
         </div>
       </div>
     </div>
@@ -1293,11 +1284,9 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('setPin').value = settings.pin;
   document.getElementById('setGasUrl').value = settings.gasUrl;
 
-  // Signature Pads
+  // Signature Pad
   sigPad1 = initSignaturePad('sigCanvas1');
-  sigPad2 = initSignaturePad('sigCanvas2');
   document.getElementById('btnClearSig1').addEventListener('click', () => sigPad1.clear());
-  document.getElementById('btnClearSig2').addEventListener('click', () => sigPad2.clear());
 
   // Tab navigation
   document.querySelectorAll('.nav-btn').forEach((btn) => {
@@ -1420,7 +1409,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Settings & Rekap
   document.getElementById('formSettings').addEventListener('submit', (e) => {
     e.preventDefault();
-    settings.kopBaris1 = document.getElementById('setKop1').value.trim() || DEFAULT_SETTINGS.kopBaris1;
+    settings.kopBaris1 = document.getElementById('setKop1').value.trim();
     settings.namaSatpas = document.getElementById('setNamaSatpas').value.trim() || DEFAULT_SETTINGS.namaSatpas;
     settings.alamatSatpas = document.getElementById('setAlamatSatpas').value.trim() || DEFAULT_SETTINGS.alamatSatpas;
     settings.judulA5 = document.getElementById('setJudulA5').value.trim() || DEFAULT_SETTINGS.judulA5;

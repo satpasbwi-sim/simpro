@@ -220,39 +220,26 @@
             <div id="liveStatusDetail" style="font-size:0.84rem; font-weight:700;"></div>
           </div>
 
-          <!-- Approval Minimal 2 Penguji (Huruf H Kep/105/VIII/2023) -->
+          <!-- Approval & Pengesahan Penguji -->
           <div class="card" style="background:#f8fafc; box-shadow:none; margin-top:14px;">
-            <div class="card-title" style="font-size:0.95rem;">✍️ Approval &amp; Pengesahan Penguji (Minimal 2 Personel — Kep/105/VIII/2023 Huruf H)</div>
+            <div class="card-title" style="font-size:0.95rem;" id="approvalBlockTitle">✍️ Approval &amp; Pengesahan Penguji Praktik</div>
             <div class="grid-2" style="margin-top:10px;">
               <div>
                 <div class="form-group">
-                  <label for="penguji1Nama">Penguji I (Nama &amp; Pangkat) *</label>
+                  <label for="penguji1Nama">Nama &amp; Pangkat Penguji *</label>
                   <input type="text" id="penguji1Nama" placeholder="AIPTU BAKHRUL ILMI, S.H." required />
                 </div>
                 <div class="form-group">
-                  <label for="penguji1Nrp">NRP Penguji I</label>
+                  <label for="penguji1Nrp">NRP Penguji (Opsional)</label>
                   <input type="text" id="penguji1Nrp" placeholder="NRP" />
-                </div>
-                <label>Tanda Tangan Digital Penguji I (Opsional)</label>
-                <div class="sig-wrap">
-                  <canvas id="sigCanvas1" class="sig-canvas" width="360" height="110"></canvas>
-                  <button type="button" class="btn btn-outline btn-sm" id="btnClearSig1" style="margin-top:6px;">Hapus TTD 1</button>
                 </div>
               </div>
 
               <div>
-                <div class="form-group">
-                  <label for="penguji2Nama">Penguji II (Nama &amp; Pangkat) *</label>
-                  <input type="text" id="penguji2Nama" placeholder="Penguji Pendamping / Saksi" required />
-                </div>
-                <div class="form-group">
-                  <label for="penguji2Nrp">NRP Penguji II</label>
-                  <input type="text" id="penguji2Nrp" placeholder="NRP" />
-                </div>
-                <label>Tanda Tangan Digital Penguji II (Opsional)</label>
+                <label>Tanda Tangan Digital Penguji (Opsional)</label>
                 <div class="sig-wrap">
-                  <canvas id="sigCanvas2" class="sig-canvas" width="360" height="110"></canvas>
-                  <button type="button" class="btn btn-outline btn-sm" id="btnClearSig2" style="margin-top:6px;">Hapus TTD 2</button>
+                  <canvas id="sigCanvas1" class="sig-canvas" width="360" height="110"></canvas>
+                  <button type="button" class="btn btn-outline btn-sm" id="btnClearSig1" style="margin-top:6px;">Hapus TTD</button>
                 </div>
               </div>
             </div>
