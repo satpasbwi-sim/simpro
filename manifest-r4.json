@@ -1,0 +1,19 @@
+{
+  "name": "Penguji R4 — Satpas Polresta Banyuwangi",
+  "short_name": "Penguji R4",
+  "description": "Aplikasi Penguji Praktik SIM Roda 4 (Aipda Sri Hadi Utomo, S.H.) — Satpas Polresta Banyuwangi Pokja Praktik SIM",
+  "start_url": "./penguji-r4.html",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0b2545",
+  "theme_color": "#0b2545",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "./icon-r4.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

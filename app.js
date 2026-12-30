@@ -1,26 +1,33 @@
 /* =====================================================================
-   E-UPRAK SIM — Aplikasi PWA Uji Praktik SIM Digital (R2 & R4)
+   POKJA PRAKTIK SIM — Aplikasi PWA Uji Praktik SIM Digital (R2 & R4)
+   Satpas Polresta Banyuwangi - Pokja Praktik SIM
    Berbasis Perpol 5/2021 jo. Perpol 2/2023 & Kep Kakorlantas 105/VIII/2023
    ===================================================================== */
 
 const STORAGE_KEY = 'e_uprak_records_v1';
-const SETTINGS_KEY = 'e_uprak_settings_v1';
+const SETTINGS_KEY = 'e_uprak_settings_v2';
 
 const DEFAULT_SETTINGS = {
-  namaSatpas: 'SATPAS POLRESTA BANYUWANGI — UNIT UJI PRAKTIK SIM',
-  alamatSatpas: 'Pelayanan Penerbitan SIM • Kep Kakorlantas Polri No. Kep/105/VIII/2023',
+  kopBaris1: 'KEPOLISIAN NEGARA REPUBLIK INDONESIA',
+  namaSatpas: 'Satpas Polresta Banyuwangi - Pokja Praktik SIM',
+  alamatSatpas: 'Jl. Brawijaya No. 21 Banyuwangi • Pelayanan Uji Praktik SIM',
+  judulA5: 'LEMBAR HASIL PENILAIAN UJIAN PRAKTIK SIM',
   pin: '1234',
   gasUrl: 'https://script.google.com/macros/s/AKfycbx1VIrTmG13f1SU8WO-uI4Dk5sPZ1xj6YdYzRE_aCsD3gilm4JrumzeIPuxY4mtyysWVA/exec',
-  lastPenguji1Nama: 'AIPDA BUDI SANTOSO',
-  lastPenguji1Nrp: '85010123',
-  lastPenguji2Nama: 'BRIPKA ANDI PRATAMA',
-  lastPenguji2Nrp: '89040456'
+  pengujiR2Default: 'AIPTU BAKHRUL ILMI, S.H.',
+  pengujiR2Nrp: '',
+  pengujiR4Default: 'AIPDA SRI HADI UTOMO, S.H.',
+  pengujiR4Nrp: '',
+  lastPenguji2Nama: '',
+  lastPenguji2Nrp: ''
 };
 
 let records = [];
 let settings = { ...DEFAULT_SETTINGS };
 let pengujiUnlocked = false;
 let activeRecordNo = null;
+let activeKategoriFilter = 'ALL'; // 'ALL' | 'R2' | 'R4'
+let activeMode = 'default';       // 'default' | 'pemohon' | 'penguji' | 'penguji-r2' | 'penguji-r4'
 let deferredInstallPrompt = null;
 let sigPad1 = null;
 let sigPad2 = null;
@@ -82,10 +89,10 @@ function generateVerifyCode(noUjian) {
 }
 
 function buildCekUrl(noUjian) {
-  const base = window.location.origin && window.location.origin !== 'null'
-    ? `${window.location.origin}${window.location.pathname}`
-    : window.location.href.split('?')[0].split('#')[0];
-  return `${base}?cek=${encodeURIComponent(noUjian)}`;
+  const dir = window.location.origin && window.location.origin !== 'null'
+    ? `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, '')}`
+    : 'https://satpasbwi-sim.github.io/e-uprak-sim/';
+  return `${dir}index.html?mode=pemohon&cek=${encodeURIComponent(noUjian)}`;
 }
 
 // -------------------- STORAGE & SYNC --------------------
@@ -134,10 +141,10 @@ function createDemoRecords() {
       kesalahan: [],
       sertakanRuasJalan: false,
       catatan: 'Penguasaan keseimbangan, tikungan S, dan rem menghindar sangat baik.',
-      penguji1Nama: 'AIPDA BUDI SANTOSO',
-      penguji1Nrp: '85010123',
-      penguji2Nama: 'BRIPKA ANDI PRATAMA',
-      penguji2Nrp: '89040456',
+      penguji1Nama: 'AIPTU BAKHRUL ILMI, S.H.',
+      penguji1Nrp: '',
+      penguji2Nama: 'PETUGAS PENDAMPING',
+      penguji2Nrp: '',
       ttd1: '',
       ttd2: '',
       waktuApprove: t2,
@@ -155,10 +162,10 @@ function createDemoRecords() {
       kesalahan: ['R4-03', 'R4-10'],
       sertakanRuasJalan: false,
       catatan: 'Saat mundur jalur sempit menengok ke belakang dan kendaraan sempat mundur di tanjakan.',
-      penguji1Nama: 'AIPDA BUDI SANTOSO',
-      penguji1Nrp: '85010123',
-      penguji2Nama: 'BRIPKA ANDI PRATAMA',
-      penguji2Nrp: '89040456',
+      penguji1Nama: 'AIPDA SRI HADI UTOMO, S.H.',
+      penguji1Nrp: '',
+      penguji2Nama: 'PETUGAS PENDAMPING',
+      penguji2Nrp: '',
       ttd1: '',
       ttd2: '',
       waktuApprove: t2,
@@ -189,14 +196,16 @@ function createDemoRecords() {
 }
 
 function updateSyncIndicator(state, label) {
+  const pill = document.getElementById('syncStatusPill');
   const dot = document.getElementById('syncDot');
   const txt = document.getElementById('syncText');
+  if (!pill) return;
   if (state === 'online') {
+    pill.style.display = 'inline-flex';
     dot.classList.remove('offline');
     txt.textContent = label || 'Terhubung Google Sheets';
   } else {
-    dot.classList.add('offline');
-    txt.textContent = label || 'Mode Lokal (Offline Ready)';
+    pill.style.display = 'none';
   }
 }
 
@@ -205,7 +214,7 @@ async function syncPushRecord(rec) {
   try {
     const payload = {
       action: 'upsert',
-      record: { ...rec, ttd1: '', ttd2: '' } // TTD base64 disimpan lokal agar ringan di Sheet
+      record: { ...rec, ttd1: '', ttd2: '' }
     };
     const res = await fetch(settings.gasUrl, {
       method: 'POST',
@@ -214,26 +223,25 @@ async function syncPushRecord(rec) {
     });
     const json = await res.json();
     if (json && json.ok) {
-      updateSyncIndicator('online', 'Tersinkron Google Sheets');
+      updateSyncIndicator('online', 'Terhubung Google Sheets');
       return true;
     }
   } catch (err) {
-    console.warn('Sync push gagal, tersimpan lokal:', err);
-    updateSyncIndicator('offline', 'Offline (Tersimpan Lokal)');
+    console.warn('Sync push gagal:', err);
+    updateSyncIndicator('offline');
   }
   return false;
 }
 
 async function syncPullAll(silent = false) {
   if (!settings.gasUrl) {
-    updateSyncIndicator('offline', 'Mode Lokal (Offline Ready)');
+    updateSyncIndicator('offline');
     return false;
   }
   try {
     const res = await fetch(`${settings.gasUrl}?action=list`);
     const json = await res.json();
     if (json && json.ok && Array.isArray(json.records)) {
-      // Merge server records with local (keep local TTD images if same noUjian)
       const localMap = new Map(records.map((r) => [r.noUjian.toUpperCase(), r]));
       const mergedMap = new Map(localMap);
       for (const srv of json.records) {
@@ -257,8 +265,8 @@ async function syncPullAll(silent = false) {
     }
   } catch (err) {
     console.warn('Sync pull gagal:', err);
-    updateSyncIndicator('offline', 'Gagal Konek Sheets (Mode Lokal)');
-    if (!silent) showToast('Tidak dapat menghubungi Google Sheets. Menggunakan data lokal.');
+    updateSyncIndicator('offline');
+    if (!silent) showToast('Gagal menghubungi Google Sheets. Periksa koneksi internet.');
   }
   return false;
 }
@@ -334,7 +342,7 @@ function initSignaturePad(canvasId) {
   };
 }
 
-// -------------------- NAVIGATION --------------------
+// -------------------- NAVIGATION & MODES --------------------
 function switchTab(tabId) {
   document.querySelectorAll('.nav-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === tabId);
@@ -345,6 +353,94 @@ function switchTab(tabId) {
   if (tabId === 'monitor') renderTvBoard();
   if (tabId === 'rekap') renderRekap();
   if (tabId === 'penguji') renderAntrean();
+}
+
+function setKategoriFilter(kat) {
+  activeKategoriFilter = kat;
+  document.querySelectorAll('#kategoriFilterPills .filter-pill').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.kat === kat);
+  });
+  renderAntrean();
+}
+
+function unlockPengujiUI() {
+  pengujiUnlocked = true;
+  document.getElementById('pengujiLoginCard').style.display = 'none';
+  document.getElementById('pengujiWorkspace').style.display = 'block';
+  document.getElementById('pengujiPopup').classList.remove('open');
+  switchTab('penguji');
+  renderAntrean();
+}
+
+function applyModeAndPopups() {
+  const params = new URLSearchParams(window.location.search);
+  const preset = window.APP_PRESET || null;
+  const urlMode = (params.get('mode') || '').toLowerCase();
+  const cekParam = params.get('cek');
+
+  activeMode = preset?.mode || urlMode || 'default';
+
+  // Mode Pemohon (Hasil scan QR Pemohon)
+  if (activeMode === 'pemohon') {
+    document.querySelectorAll('.officer-only').forEach((el) => {
+      el.style.display = 'none';
+    });
+    const qrBtn = document.getElementById('btnTopQrPemohon');
+    if (qrBtn) qrBtn.style.display = 'none';
+
+    if (cekParam) {
+      openCekHasil(cekParam);
+    } else {
+      document.getElementById('pemohonPopup').classList.add('open');
+    }
+    return;
+  }
+
+  // Mode Penguji R2 / R4 / Umum
+  if (activeMode === 'penguji-r2' || activeMode === 'penguji-r4' || activeMode === 'penguji') {
+    const isR2 = activeMode === 'penguji-r2';
+    const isR4 = activeMode === 'penguji-r4';
+    const namaPenguji = isR2
+      ? settings.pengujiR2Default
+      : isR4
+      ? settings.pengujiR4Default
+      : '';
+
+    if (isR2) {
+      setKategoriFilter('R2');
+      document.getElementById('brandLogo').src = './icon-r2.svg';
+      document.getElementById('headerAppTitle').textContent = 'PENGUJI PRAKTIK R2';
+      document.getElementById('navBtnPenguji').innerHTML = '🏍️ Penilaian Penguji R2 <span class="nav-badge" id="badgeAntrean">0</span>';
+      document.getElementById('antreanTitle').textContent = `Antrean Uji Praktik R2 • ${namaPenguji}`;
+      document.getElementById('pengujiLoginTitle').textContent = '🏍️ Akses Penilaian Penguji R2';
+      document.getElementById('pengujiPopupLogo').src = './icon-r2.svg';
+      document.getElementById('pengujiPopupTitle').textContent = 'Penilaian Penguji Praktik R2';
+    } else if (isR4) {
+      setKategoriFilter('R4');
+      document.getElementById('brandLogo').src = './icon-r4.svg';
+      document.getElementById('headerAppTitle').textContent = 'PENGUJI PRAKTIK R4';
+      document.getElementById('navBtnPenguji').innerHTML = '🚗 Penilaian Penguji R4 <span class="nav-badge" id="badgeAntrean">0</span>';
+      document.getElementById('antreanTitle').textContent = `Antrean Uji Praktik R4 • ${namaPenguji}`;
+      document.getElementById('pengujiLoginTitle').textContent = '🚗 Akses Penilaian Penguji R4';
+      document.getElementById('pengujiPopupLogo').src = './icon-r4.svg';
+      document.getElementById('pengujiPopupTitle').textContent = 'Penilaian Penguji Praktik R4';
+    }
+
+    if (namaPenguji) {
+      const badgeEl = document.getElementById('pengujiPopupBadge');
+      badgeEl.textContent = namaPenguji;
+      badgeEl.style.display = 'inline-block';
+    }
+
+    switchTab('penguji');
+    document.getElementById('pengujiPopup').classList.add('open');
+    return;
+  }
+
+  // Default URL dengan ?cek=NO_UJIAN
+  if (cekParam) {
+    openCekHasil(cekParam);
+  }
 }
 
 // -------------------- TAB 1: PEMOHON --------------------
@@ -479,7 +575,7 @@ function renderCekHasil(noQuery) {
     out.innerHTML = `
       <div class="card">
         <div class="alert alert-warn" style="margin:0;">
-          Nomor Ujian <strong>${escapeHtml(q)}</strong> tidak ditemukan. Pastikan penulisan benar atau klik sinkronisasi jika terhubung Google Sheets.
+          Nomor Ujian <strong>${escapeHtml(q)}</strong> tidak ditemukan. Pastikan penulisan benar lalu coba lagi.
         </div>
       </div>`;
     return;
@@ -574,20 +670,27 @@ function renderCekHasil(noQuery) {
 
 // -------------------- TAB 3: PENGUJI --------------------
 function renderAntrean() {
-  const waitingCount = records.filter((r) => r.status === 'MENUNGGU').length;
-  document.getElementById('badgeAntrean').textContent = waitingCount;
+  const waitingCount = records.filter(
+    (r) =>
+      r.status === 'MENUNGGU' &&
+      (activeKategoriFilter === 'ALL' || r.kategori === activeKategoriFilter)
+  ).length;
+  const badgeEl = document.getElementById('badgeAntrean');
+  if (badgeEl) badgeEl.textContent = waitingCount;
 
   const tbody = document.getElementById('tabelAntreanBody');
   const query = (document.getElementById('pengujiCariNo')?.value || '').trim().toUpperCase();
-  const list = records.filter(
-    (r) =>
+  const list = records.filter((r) => {
+    const matchKat = activeKategoriFilter === 'ALL' || r.kategori === activeKategoriFilter;
+    const matchQuery =
       !query ||
       r.noUjian.toUpperCase().includes(query) ||
-      r.nama.toUpperCase().includes(query)
-  );
+      r.nama.toUpperCase().includes(query);
+    return matchKat && matchQuery;
+  });
 
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:20px;">Belum ada data peserta yang cocok.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:20px;">Belum ada data peserta ${activeKategoriFilter === 'ALL' ? '' : activeKategoriFilter} yang cocok.</td></tr>`;
     return;
   }
 
@@ -618,6 +721,13 @@ function renderAntrean() {
     .join('');
 }
 
+function getDefaultExaminerForCategory(kategori) {
+  if (kategori === 'R4') {
+    return { nama: settings.pengujiR4Default, nrp: settings.pengujiR4Nrp || '' };
+  }
+  return { nama: settings.pengujiR2Default, nrp: settings.pengujiR2Nrp || '' };
+}
+
 function bukaFormNilai(noUjian) {
   const rec = records.find((r) => r.noUjian.toUpperCase() === noUjian.toUpperCase());
   if (!rec) {
@@ -626,6 +736,7 @@ function bukaFormNilai(noUjian) {
   }
   activeRecordNo = rec.noUjian;
   const info = getGolonganInfo(rec.golongan);
+  const defExaminer = getDefaultExaminerForCategory(rec.kategori);
 
   document.getElementById('formPenilaianCard').style.display = 'block';
   const badge = document.getElementById('nilaiPesertaBadge');
@@ -641,10 +752,10 @@ function bukaFormNilai(noUjian) {
 
   document.getElementById('chkRuasJalan').checked = !!rec.sertakanRuasJalan;
   document.getElementById('nilaiCatatan').value = rec.catatan || '';
-  document.getElementById('penguji1Nama').value = rec.penguji1Nama || settings.lastPenguji1Nama;
-  document.getElementById('penguji1Nrp').value = rec.penguji1Nrp || settings.lastPenguji1Nrp;
-  document.getElementById('penguji2Nama').value = rec.penguji2Nama || settings.lastPenguji2Nama;
-  document.getElementById('penguji2Nrp').value = rec.penguji2Nrp || settings.lastPenguji2Nrp;
+  document.getElementById('penguji1Nama').value = rec.penguji1Nama || defExaminer.nama;
+  document.getElementById('penguji1Nrp').value = rec.penguji1Nrp || defExaminer.nrp;
+  document.getElementById('penguji2Nama').value = rec.penguji2Nama || settings.lastPenguji2Nama || '';
+  document.getElementById('penguji2Nrp').value = rec.penguji2Nrp || settings.lastPenguji2Nrp || '';
 
   sigPad1.loadDataUrl(rec.ttd1 || '');
   sigPad2.loadDataUrl(rec.ttd2 || '');
@@ -725,8 +836,8 @@ async function simpanApproval(andPrint = false) {
   const p2Nama = document.getElementById('penguji2Nama').value.trim();
   const p2Nrp = document.getElementById('penguji2Nrp').value.trim();
 
-  if (!p1Nama || !p2Nama) {
-    showToast('Sesuai Kep/105/VIII/2023 Huruf H, wajib mengisi nama Penguji I dan Penguji II (minimal 2 personel).');
+  if (!p1Nama) {
+    showToast('Mohon isi nama Penguji I terlebih dahulu.');
     return;
   }
 
@@ -740,9 +851,9 @@ async function simpanApproval(andPrint = false) {
     status,
     sertakanRuasJalan: document.getElementById('chkRuasJalan').checked,
     catatan: document.getElementById('nilaiCatatan').value.trim(),
-    penguji1Nama: p1Nama.toUpperCase(),
+    penguji1Nama: p1Nama,
     penguji1Nrp: p1Nrp,
-    penguji2Nama: p2Nama.toUpperCase(),
+    penguji2Nama: p2Nama,
     penguji2Nrp: p2Nrp,
     ttd1: sigPad1.toDataUrl(),
     ttd2: sigPad2.toDataUrl(),
@@ -751,10 +862,17 @@ async function simpanApproval(andPrint = false) {
   };
 
   records[idx] = updated;
-  settings.lastPenguji1Nama = updated.penguji1Nama;
-  settings.lastPenguji1Nrp = updated.penguji1Nrp;
-  settings.lastPenguji2Nama = updated.penguji2Nama;
-  settings.lastPenguji2Nrp = updated.penguji2Nrp;
+  if (updated.kategori === 'R2') {
+    settings.pengujiR2Default = updated.penguji1Nama;
+    settings.pengujiR2Nrp = updated.penguji1Nrp;
+  } else {
+    settings.pengujiR4Default = updated.penguji1Nama;
+    settings.pengujiR4Nrp = updated.penguji1Nrp;
+  }
+  if (updated.penguji2Nama) {
+    settings.lastPenguji2Nama = updated.penguji2Nama;
+    settings.lastPenguji2Nrp = updated.penguji2Nrp;
+  }
 
   saveLocal();
   renderAll();
@@ -795,13 +913,13 @@ function buildA5SheetHtml(rec) {
     <div class="a5-sheet">
       <div>
         <div class="a5-kop">
-          <div class="kop-line1">KEPOLISIAN NEGARA REPUBLIK INDONESIA</div>
+          <div class="kop-line1">${escapeHtml(settings.kopBaris1 || DEFAULT_SETTINGS.kopBaris1)}</div>
           <div class="kop-line2">${escapeHtml(settings.namaSatpas)}</div>
           <div class="kop-line3">${escapeHtml(settings.alamatSatpas)}</div>
         </div>
 
         <div class="a5-title">
-          <h2>LEMBAR HASIL PENILAIAN UJIAN PRAKTIK SIM</h2>
+          <h2>${escapeHtml(settings.judulA5 || DEFAULT_SETTINGS.judulA5)}</h2>
           <small>Dasar: Perpol No. 5/2021 jo. Perpol No. 2/2023 &amp; Kep Kakorlantas Polri No. Kep/105/VIII/2023</small>
         </div>
 
@@ -917,10 +1035,10 @@ function shareWhatsApp(noUjian) {
   window.open(waUrl, '_blank');
 }
 
-// -------------------- TAB 4: TV MONITOR --------------------
+// -------------------- TAB 4: HASIL UJIAN PRAKTIK --------------------
 function renderTvBoard() {
   const tbody = document.getElementById('tvTableBody');
-  const sorted = [...records].slice(0, 20);
+  const sorted = [...records].slice(0, 25);
   if (sorted.length === 0) {
     tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#94a3b8; padding:26px;">Belum ada peserta uji praktik hari ini.</td></tr>`;
     return;
@@ -965,7 +1083,6 @@ function renderRekap() {
   document.getElementById('statTidak').textContent = tidak;
   document.getElementById('statMenunggu').textContent = menunggu;
 
-  // Hitung kesalahan terbanyak
   const freq = {};
   for (const r of records) {
     for (const k of r.kesalahan || []) {
@@ -992,7 +1109,6 @@ function renderRekap() {
       .join('');
   }
 
-  // Tabel lengkap
   const tbody = document.getElementById('tabelRekapBody');
   tbody.innerHTML = records.length === 0
     ? `<tr><td colspan="7" style="text-align:center; color:var(--muted); padding:20px;">Belum ada data.</td></tr>`
@@ -1063,7 +1179,7 @@ function exportCsv() {
 }
 
 function renderAll() {
-  document.getElementById('headerSatpasName').textContent = `${settings.namaSatpas} • Kep/105/VIII/2023`;
+  document.getElementById('headerSatpasName').textContent = settings.namaSatpas;
   renderAntrean();
   renderTvBoard();
   renderRekap();
@@ -1076,8 +1192,12 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('regNoUjian').value = generateAutoNoUjian();
 
   // Populate Settings form
+  document.getElementById('setKop1').value = settings.kopBaris1;
   document.getElementById('setNamaSatpas').value = settings.namaSatpas;
   document.getElementById('setAlamatSatpas').value = settings.alamatSatpas;
+  document.getElementById('setJudulA5').value = settings.judulA5;
+  document.getElementById('setPengujiR2Default').value = settings.pengujiR2Default;
+  document.getElementById('setPengujiR4Default').value = settings.pengujiR4Default;
   document.getElementById('setPin').value = settings.pin;
   document.getElementById('setGasUrl').value = settings.gasUrl;
 
@@ -1090,6 +1210,38 @@ document.addEventListener('DOMContentLoaded', () => {
   // Tab navigation
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  // Pop-up Pemohon buttons
+  document.getElementById('btnPopupDaftar').addEventListener('click', () => {
+    document.getElementById('pemohonPopup').classList.remove('open');
+    switchTab('pemohon');
+  });
+  document.getElementById('btnPopupCekHasil').addEventListener('click', () => {
+    document.getElementById('pemohonPopup').classList.remove('open');
+    switchTab('cek-hasil');
+  });
+
+  // Pop-up Penguji form
+  document.getElementById('formPopupPinPenguji').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const pin = document.getElementById('popupPinInput').value.trim();
+    if (pin === settings.pin) {
+      document.getElementById('popupPinInput').value = '';
+      unlockPengujiUI();
+      showToast('Mode Penilaian Penguji aktif.');
+    } else {
+      showToast('PIN salah! Cek PIN di menu Rekap & Pengaturan.');
+    }
+  });
+  document.getElementById('btnClosePengujiPopup').addEventListener('click', () => {
+    document.getElementById('pengujiPopup').classList.remove('open');
+    switchTab('monitor');
+  });
+
+  // Kategori filter pills
+  document.querySelectorAll('#kategoriFilterPills .filter-pill').forEach((btn) => {
+    btn.addEventListener('click', () => setKategoriFilter(btn.dataset.kat));
   });
 
   // Pemohon events
@@ -1111,12 +1263,9 @@ document.addEventListener('DOMContentLoaded', () => {
     e.preventDefault();
     const pin = document.getElementById('pinInput').value.trim();
     if (pin === settings.pin) {
-      pengujiUnlocked = true;
-      document.getElementById('pengujiLoginCard').style.display = 'none';
-      document.getElementById('pengujiWorkspace').style.display = 'block';
       document.getElementById('pinInput').value = '';
-      renderAntrean();
-      showToast('Mode Penguji Praktik aktif.');
+      unlockPengujiUI();
+      showToast('Mode Penilaian Penguji aktif.');
     } else {
       showToast('PIN salah! Cek PIN di menu Rekap & Pengaturan.');
     }
@@ -1134,7 +1283,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const q = document.getElementById('pengujiCariNo').value.trim().toUpperCase();
     if (!q) return;
     const found = records.find(
-      (r) => r.noUjian.toUpperCase() === q || r.nama.toUpperCase().includes(q)
+      (r) =>
+        (activeKategoriFilter === 'ALL' || r.kategori === activeKategoriFilter) &&
+        (r.noUjian.toUpperCase() === q || r.nama.toUpperCase().includes(q))
     );
     if (found) bukaFormNilai(found.noUjian);
     else showToast(`Peserta "${q}" tidak ditemukan.`);
@@ -1156,7 +1307,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   document.getElementById('btnRefreshSync').addEventListener('click', () => syncPullAll(false));
 
-  // TV Monitor clock & fullscreen
+  // Hasil Ujian Praktik clock & fullscreen
   setInterval(() => {
     const el = document.getElementById('tvClock');
     if (el) el.textContent = new Date().toLocaleTimeString('id-ID');
@@ -1176,21 +1327,25 @@ document.addEventListener('DOMContentLoaded', () => {
   // Settings & Rekap
   document.getElementById('formSettings').addEventListener('submit', (e) => {
     e.preventDefault();
+    settings.kopBaris1 = document.getElementById('setKop1').value.trim() || DEFAULT_SETTINGS.kopBaris1;
     settings.namaSatpas = document.getElementById('setNamaSatpas').value.trim() || DEFAULT_SETTINGS.namaSatpas;
     settings.alamatSatpas = document.getElementById('setAlamatSatpas').value.trim() || DEFAULT_SETTINGS.alamatSatpas;
+    settings.judulA5 = document.getElementById('setJudulA5').value.trim() || DEFAULT_SETTINGS.judulA5;
+    settings.pengujiR2Default = document.getElementById('setPengujiR2Default').value.trim() || DEFAULT_SETTINGS.pengujiR2Default;
+    settings.pengujiR4Default = document.getElementById('setPengujiR4Default').value.trim() || DEFAULT_SETTINGS.pengujiR4Default;
     settings.pin = document.getElementById('setPin').value.trim() || '1234';
     settings.gasUrl = document.getElementById('setGasUrl').value.trim();
     saveLocal();
     renderAll();
     if (settings.gasUrl) syncPullAll(false);
-    else updateSyncIndicator('offline', 'Mode Lokal (Offline Ready)');
-    showToast('Pengaturan berhasil disimpan!');
+    else updateSyncIndicator('offline');
+    showToast('Pengaturan & Template Cetak A5 berhasil disimpan!');
   });
 
   document.getElementById('btnTestGas').addEventListener('click', () => {
     settings.gasUrl = document.getElementById('setGasUrl').value.trim();
     if (!settings.gasUrl) {
-      showToast('Masukkan URL Web App Google Apps Script terlebih dahulu.');
+      showToast('Masukkan URL Web App Google Sheets terlebih dahulu.');
       return;
     }
     saveLocal();
@@ -1244,12 +1399,6 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   renderAll();
+  applyModeAndPopups();
   if (settings.gasUrl) syncPullAll(true);
-
-  // Auto-open Cek Hasil jika datang dari QR Code (?cek=NO_UJIAN)
-  const params = new URLSearchParams(window.location.search);
-  const cekParam = params.get('cek');
-  if (cekParam) {
-    openCekHasil(cekParam);
-  }
 });

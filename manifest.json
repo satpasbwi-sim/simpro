@@ -1,12 +1,12 @@
 {
-  "name": "E-UPRAK SIM — Sistem Uji Praktik SIM Digital",
-  "short_name": "E-UPRAK SIM",
-  "description": "Aplikasi PWA Pendaftaran, Penilaian Penguji, Approval & Cetak A5 Uji Praktik SIM (R2 & R4) berbasis Kep Kakorlantas Polri No. Kep/105/VIII/2023",
-  "start_url": "./index.html",
+  "name": "Satpas Polresta Banyuwangi — Pokja Praktik SIM",
+  "short_name": "Praktik SIM",
+  "description": "Aplikasi PWA Pendaftaran Pemohon, Penilaian Penguji, & Hasil Uji Praktik SIM (R2 & R4) — Satpas Polresta Banyuwangi",
+  "start_url": "./index.html?mode=pemohon",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0b2545",
-  "theme_color": "#0b2545",
+  "background_color": "#081d38",
+  "theme_color": "#081d38",
   "lang": "id",
   "icons": [
     {
@@ -18,19 +18,19 @@
   ],
   "shortcuts": [
     {
-      "name": "Daftar Uji Praktik",
+      "name": "Daftar Pemohon",
       "short_name": "Daftar",
-      "url": "./index.html#pemohon"
+      "url": "./index.html?mode=pemohon"
     },
     {
-      "name": "Penilaian Penguji",
-      "short_name": "Penguji",
-      "url": "./index.html#penguji"
+      "name": "Penguji R2",
+      "short_name": "Penguji R2",
+      "url": "./penguji-r2.html"
     },
     {
-      "name": "Cek Hasil Ujian",
-      "short_name": "Cek Hasil",
-      "url": "./index.html#cek-hasil"
+      "name": "Penguji R4",
+      "short_name": "Penguji R4",
+      "url": "./penguji-r4.html"
     }
   ]
 }

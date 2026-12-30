@@ -1,12 +1,20 @@
-const CACHE_NAME = 'e-uprak-sim-v3';
+const CACHE_NAME = 'satpas-bwi-praktik-v4';
 const ASSETS = [
   './',
   './index.html',
+  './penguji-r2.html',
+  './penguji-r4.html',
+  './qr-pemohon.html',
   './styles.css',
   './rubrik.js',
+  './qr.js',
   './app.js',
   './manifest.json',
-  './icon.svg'
+  './manifest-r2.json',
+  './manifest-r4.json',
+  './icon.svg',
+  './icon-r2.svg',
+  './icon-r4.svg'
 ];
 
 self.addEventListener('install', (event) => {
@@ -29,7 +37,6 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
-  // Jangan cache API Google Apps Script
   if (req.url.includes('script.google.com') || req.url.includes('googleusercontent.com')) {
     return;
   }

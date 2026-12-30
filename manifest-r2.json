@@ -1,0 +1,19 @@
+{
+  "name": "Penguji R2 — Satpas Polresta Banyuwangi",
+  "short_name": "Penguji R2",
+  "description": "Aplikasi Penguji Praktik SIM Roda 2 (Aiptu Bakhrul Ilmi, S.H.) — Satpas Polresta Banyuwangi Pokja Praktik SIM",
+  "start_url": "./penguji-r2.html",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#081d38",
+  "theme_color": "#081d38",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "./icon-r2.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
