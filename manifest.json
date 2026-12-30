@@ -1,0 +1,36 @@
+{
+  "name": "E-UPRAK SIM — Sistem Uji Praktik SIM Digital",
+  "short_name": "E-UPRAK SIM",
+  "description": "Aplikasi PWA Pendaftaran, Penilaian Penguji, Approval & Cetak A5 Uji Praktik SIM (R2 & R4) berbasis Kep Kakorlantas Polri No. Kep/105/VIII/2023",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0b2545",
+  "theme_color": "#0b2545",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Daftar Uji Praktik",
+      "short_name": "Daftar",
+      "url": "./index.html#pemohon"
+    },
+    {
+      "name": "Penilaian Penguji",
+      "short_name": "Penguji",
+      "url": "./index.html#penguji"
+    },
+    {
+      "name": "Cek Hasil Ujian",
+      "short_name": "Cek Hasil",
+      "url": "./index.html#cek-hasil"
+    }
+  ]
+}
