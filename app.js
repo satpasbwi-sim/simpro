@@ -6,6 +6,7 @@
 
 const STORAGE_KEY = 'simpro_records_v1';
 const SETTINGS_KEY = 'simpro_settings_v1';
+const AUTH_KEY = 'simpro_penguji_auth_v1';
 
 const DEFAULT_SETTINGS = {
   kopBaris1: '',
@@ -379,8 +380,19 @@ function setKategoriFilter(kat) {
   renderAntrean();
 }
 
-function unlockPengujiUI() {
+function isPengujiRemembered() {
+  try {
+    return localStorage.getItem(AUTH_KEY) === settings.pin;
+  } catch (e) {
+    return false;
+  }
+}
+
+function unlockPengujiUI(remember = true) {
   pengujiUnlocked = true;
+  if (remember) {
+    try { localStorage.setItem(AUTH_KEY, settings.pin); } catch (e) {}
+  }
   document.getElementById('pengujiLoginCard').style.display = 'none';
   document.getElementById('pengujiWorkspace').style.display = 'block';
   document.getElementById('pengujiPopup').classList.remove('open');
@@ -441,6 +453,8 @@ function applyModeAndPopups() {
       if (syncPill) syncPill.style.display = 'none';
       const qrBtn = document.getElementById('btnTopQrPemohon');
       if (qrBtn) qrBtn.style.display = 'none';
+      const closePopupBtn = document.getElementById('btnClosePengujiPopup');
+      if (closePopupBtn) closePopupBtn.style.display = 'none';
       document.getElementById('brandLogo').src = './icon-r2.svg';
       document.getElementById('headerAppTitle').textContent = 'SIMPRO R2';
       document.getElementById('navBtnPenguji').innerHTML = '🏍️ Penilaian Penguji R2 <span class="nav-badge" id="badgeAntrean">0</span>';
@@ -456,6 +470,8 @@ function applyModeAndPopups() {
       if (syncPill) syncPill.style.display = 'none';
       const qrBtn = document.getElementById('btnTopQrPemohon');
       if (qrBtn) qrBtn.style.display = 'none';
+      const closePopupBtn = document.getElementById('btnClosePengujiPopup');
+      if (closePopupBtn) closePopupBtn.style.display = 'none';
       document.getElementById('brandLogo').src = './icon-r4.svg';
       document.getElementById('headerAppTitle').textContent = 'SIMPRO R4';
       document.getElementById('navBtnPenguji').innerHTML = '🚗 Penilaian Penguji R4 <span class="nav-badge" id="badgeAntrean">0</span>';
@@ -471,9 +487,20 @@ function applyModeAndPopups() {
       badgeEl.style.display = 'inline-block';
     }
 
-    switchTab('penguji');
-    document.getElementById('pengujiPopup').classList.add('open');
+    if (isPengujiRemembered()) {
+      unlockPengujiUI(false);
+    } else {
+      switchTab('penguji');
+      document.getElementById('pengujiPopup').classList.add('open');
+    }
     return;
+  }
+
+  // Jika sebelumnya sudah login PIN di perangkat ini, tetap terbuka di tab Penguji
+  if (isPengujiRemembered()) {
+    pengujiUnlocked = true;
+    document.getElementById('pengujiLoginCard').style.display = 'none';
+    document.getElementById('pengujiWorkspace').style.display = 'block';
   }
 
   // Default URL dengan ?cek=NO_UJIAN
@@ -1402,6 +1429,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btnLockPenguji').addEventListener('click', () => {
     pengujiUnlocked = false;
+    try { localStorage.removeItem(AUTH_KEY); } catch (e) {}
     document.getElementById('pengujiLoginCard').style.display = 'block';
     document.getElementById('pengujiWorkspace').style.display = 'none';
     document.getElementById('formPenilaianCard').style.display = 'none';
