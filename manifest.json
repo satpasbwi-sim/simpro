@@ -1,7 +1,7 @@
 {
-  "name": "Satpas Polresta Banyuwangi — Pokja Praktik SIM",
-  "short_name": "Praktik SIM",
-  "description": "Aplikasi PWA Pendaftaran Pemohon, Penilaian Penguji, & Hasil Uji Praktik SIM (R2 & R4) — Satpas Polresta Banyuwangi",
+  "name": "SIMPRO — Sistem Penilaian Praktik SIM Online",
+  "short_name": "SIMPRO",
+  "description": "Sistem Penilaian Praktik SIM Online (R2 & R4) — Satpas Polresta Banyuwangi - Pokja Praktik SIM",
   "start_url": "./index.html?mode=pemohon",
   "display": "standalone",
   "orientation": "portrait-primary",
@@ -23,13 +23,13 @@
       "url": "./index.html?mode=pemohon"
     },
     {
-      "name": "Penguji R2",
-      "short_name": "Penguji R2",
+      "name": "SIMPRO R2",
+      "short_name": "SIMPRO R2",
       "url": "./penguji-r2.html"
     },
     {
-      "name": "Penguji R4",
-      "short_name": "Penguji R4",
+      "name": "SIMPRO R4",
+      "short_name": "SIMPRO R4",
       "url": "./penguji-r4.html"
     }
   ]

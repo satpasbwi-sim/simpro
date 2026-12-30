@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#081d38" />
-  <title>QR Code Uji Praktik SIM — Satpas Polresta Banyuwangi</title>
+  <title>QR Code SIMPRO — Sistem Penilaian Praktik SIM Online</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -180,9 +180,9 @@
 </head>
 <body>
   <div class="toolbar">
-    <button class="btn btn-tab active" data-qr="pemohon">📱 QR Pemohon SIM</button>
-    <button class="btn btn-tab" data-qr="r2">🏍️ QR Penguji R2</button>
-    <button class="btn btn-tab" data-qr="r4">🚗 QR Penguji R4</button>
+    <button class="btn btn-tab active" data-qr="pemohon">📱 QR Pemohon SIMPRO</button>
+    <button class="btn btn-tab" data-qr="r2">🏍️ QR SIMPRO R2</button>
+    <button class="btn btn-tab" data-qr="r4">🚗 QR SIMPRO R4</button>
     <button class="btn btn-print" onclick="window.print()">🖨️ Cetak Poster QR</button>
     <a class="btn btn-back" href="./index.html">← Kembali ke Aplikasi</a>
   </div>
@@ -204,8 +204,8 @@
       <div class="url-box" id="qrUrlText"></div>
     </div>
 
-    <div class="poster-foot">
-      DHARMAKERTA MARGA RAKSYAKA • SATPAS POLRESTA BANYUWANGI
+      <div class="poster-foot">
+      SIMPRO • SISTEM PENILAIAN PRAKTIK SIM ONLINE • SATPAS POLRESTA BANYUWANGI
     </div>
   </article>
 
@@ -218,40 +218,40 @@
     const QR_MODES = {
       pemohon: {
         logo: './icon.svg',
-        badge: 'LAYANAN PEMOHON UJIAN PRAKTIK SIM',
+        badge: 'SIMPRO — SISTEM PENILAIAN PRAKTIK SIM ONLINE',
         title: 'SCAN QR CODE PEMOHON',
         cta: 'Daftar Pemohon & Cek Hasil Peserta',
         sub: 'Arahkan kamera HP Anda untuk mendaftar uji praktik SIM atau melihat hasil kelulusan.',
         url: BASE_DIR + 'index.html?mode=pemohon',
         steps: [
           'Buka <strong>Kamera HP</strong> atau aplikasi pemindai QR lalu arahkan ke kode di atas.',
-          'Pada pop-up yang muncul, pilih <strong>Daftar Pemohon</strong> (untuk mendaftar ujian praktik) atau <strong>Cek Hasil Peserta</strong>.',
+          'Pada pop-up <strong>SIMPRO</strong> yang muncul, pilih <strong>Daftar Pemohon</strong> atau <strong>Cek Hasil Peserta</strong>.',
           'Isi <strong>No. Ujian, Nama, &amp; Golongan SIM (R2/R4)</strong> lalu ikuti arahan petugas penguji di lapangan.'
         ]
       },
       r2: {
         logo: './icon-r2.svg',
-        badge: 'AKSES KHUSUS PETUGAS PENGUJI R2',
-        title: 'PWA PENGUJI PRAKTIK R2',
+        badge: 'SIMPRO R2 — KHUSUS PETUGAS PENGUJI R2',
+        title: 'SIMPRO PENGUJI R2',
         cta: 'Aiptu Bakhrul Ilmi, S.H.',
-        sub: 'Penilaian Ujian Praktik SIM Roda 2 (SIM C / CI / CII / D) — Sirkuit Huruf S',
+        sub: 'Sistem Penilaian Praktik SIM Online Roda 2 (SIM C / CI / CII / D)',
         url: BASE_DIR + 'penguji-r2.html',
         steps: [
           'Scan QR menggunakan HP/Tablet Penguji R2 lalu tekan <strong>Install Aplikasi</strong> ke layar utama.',
-          'Masukkan PIN Petugas pada pop-up <strong>Penilaian Penguji R2</strong>.',
+          'Masukkan PIN Petugas pada pop-up <strong>SIMPRO R2 • Penilaian Penguji</strong>.',
           'Pilih No. Ujian peserta R2, centang kesalahan sesuai Kep/105/VIII/2023, Approve &amp; Cetak A5.'
         ]
       },
       r4: {
         logo: './icon-r4.svg',
-        badge: 'AKSES KHUSUS PETUGAS PENGUJI R4',
-        title: 'PWA PENGUJI PRAKTIK R4',
+        badge: 'SIMPRO R4 — KHUSUS PETUGAS PENGUJI R4',
+        title: 'SIMPRO PENGUJI R4',
         cta: 'Aipda Sri Hadi Utomo, S.H.',
-        sub: 'Penilaian Ujian Praktik SIM Roda 4+ (SIM A / BI / BII / DI)',
+        sub: 'Sistem Penilaian Praktik SIM Online Roda 4+ (SIM A / BI / BII / DI)',
         url: BASE_DIR + 'penguji-r4.html',
         steps: [
           'Scan QR menggunakan HP/Tablet Penguji R4 lalu tekan <strong>Install Aplikasi</strong> ke layar utama.',
-          'Masukkan PIN Petugas pada pop-up <strong>Penilaian Penguji R4</strong>.',
+          'Masukkan PIN Petugas pada pop-up <strong>SIMPRO R4 • Penilaian Penguji</strong>.',
           'Pilih No. Ujian peserta R4, centang kesalahan sesuai Kep/105/VIII/2023, Approve &amp; Cetak A5.'
         ]
       }

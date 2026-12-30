@@ -409,21 +409,21 @@ function applyModeAndPopups() {
     if (isR2) {
       setKategoriFilter('R2');
       document.getElementById('brandLogo').src = './icon-r2.svg';
-      document.getElementById('headerAppTitle').textContent = 'PENGUJI PRAKTIK R2';
+      document.getElementById('headerAppTitle').textContent = 'SIMPRO R2';
       document.getElementById('navBtnPenguji').innerHTML = '🏍️ Penilaian Penguji R2 <span class="nav-badge" id="badgeAntrean">0</span>';
       document.getElementById('antreanTitle').textContent = `Antrean Uji Praktik R2 • ${namaPenguji}`;
-      document.getElementById('pengujiLoginTitle').textContent = '🏍️ Akses Penilaian Penguji R2';
+      document.getElementById('pengujiLoginTitle').textContent = '🏍️ SIMPRO R2 — Penilaian Penguji';
       document.getElementById('pengujiPopupLogo').src = './icon-r2.svg';
-      document.getElementById('pengujiPopupTitle').textContent = 'Penilaian Penguji Praktik R2';
+      document.getElementById('pengujiPopupTitle').textContent = 'SIMPRO R2 • Penilaian Penguji';
     } else if (isR4) {
       setKategoriFilter('R4');
       document.getElementById('brandLogo').src = './icon-r4.svg';
-      document.getElementById('headerAppTitle').textContent = 'PENGUJI PRAKTIK R4';
+      document.getElementById('headerAppTitle').textContent = 'SIMPRO R4';
       document.getElementById('navBtnPenguji').innerHTML = '🚗 Penilaian Penguji R4 <span class="nav-badge" id="badgeAntrean">0</span>';
       document.getElementById('antreanTitle').textContent = `Antrean Uji Praktik R4 • ${namaPenguji}`;
-      document.getElementById('pengujiLoginTitle').textContent = '🚗 Akses Penilaian Penguji R4';
+      document.getElementById('pengujiLoginTitle').textContent = '🚗 SIMPRO R4 — Penilaian Penguji';
       document.getElementById('pengujiPopupLogo').src = './icon-r4.svg';
-      document.getElementById('pengujiPopupTitle').textContent = 'Penilaian Penguji Praktik R4';
+      document.getElementById('pengujiPopupTitle').textContent = 'SIMPRO R4 • Penilaian Penguji';
     }
 
     if (namaPenguji) {
@@ -1012,7 +1012,7 @@ function shareWhatsApp(noUjian) {
     })
     .join('\n');
 
-  let msg = `*HASIL UJIAN PRAKTIK SIM — ${settings.namaSatpas}*\n`;
+  let msg = `*SIMPRO — HASIL UJIAN PRAKTIK SIM*\n_${settings.namaSatpas}_\n`;
   msg += `No. Ujian: *${rec.noUjian}*\n`;
   msg += `Nama: *${rec.nama}*\n`;
   msg += `Golongan: *${info.nama} (${rec.kategori})*\n`;
@@ -1173,7 +1173,7 @@ function exportCsv() {
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `Rekap_Uji_Praktik_SIM_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `Rekap_SIMPRO_Uji_Praktik_SIM_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   showToast('File CSV berhasil diunduh!');
 }

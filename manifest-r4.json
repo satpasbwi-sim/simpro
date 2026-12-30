@@ -1,7 +1,7 @@
 {
-  "name": "Penguji R4 — Satpas Polresta Banyuwangi",
-  "short_name": "Penguji R4",
-  "description": "Aplikasi Penguji Praktik SIM Roda 4 (Aipda Sri Hadi Utomo, S.H.) — Satpas Polresta Banyuwangi Pokja Praktik SIM",
+  "name": "SIMPRO R4 — Penguji Praktik SIM",
+  "short_name": "SIMPRO R4",
+  "description": "SIMPRO R4 (Aipda Sri Hadi Utomo, S.H.) — Sistem Penilaian Praktik SIM Online Roda 4 Satpas Polresta Banyuwangi",
   "start_url": "./penguji-r4.html",
   "display": "standalone",
   "orientation": "portrait-primary",
