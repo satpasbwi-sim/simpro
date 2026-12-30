@@ -328,12 +328,45 @@ function getSessionCutoffWibMs_() {
   return nowUtc >= today16WibUtc ? today16WibUtc : (today16WibUtc - 24 * 60 * 60 * 1000);
 }
 
+function getWibDateKey_() {
+  const tz = 'Asia/Jakarta';
+  return Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+}
+
+/**
+ * Otomatis mereset pilihan No. Ujian pada Cetak A5 R2 & Cetak A5 R4
+ * setiap pergantian hari (tanggal WIB baru) atau sesi baru pukul 16.00 WIB,
+ * TANPA menghapus satu pun data di Data Uji Praktik maupun Dashboard Rekap.
+ */
+function resetCetakHarian_(ss) {
+  const sheets = [SHEET_CETAK_R2, SHEET_CETAK_R4];
+  for (let i = 0; i < sheets.length; i++) {
+    const sh = ss.getSheetByName(sheets[i]);
+    if (!sh) continue;
+    const vals = sh.getRange(1, 1, Math.max(sh.getLastRow(), 15), 5).getValues();
+    const rNo = findRowByText_(vals, 0, 'No. Ujian');
+    const rowMeta = rNo > 0 ? rNo : (i === 0 ? 7 : 8);
+    sh.getRange(rowMeta, 3).clearContent();
+  }
+}
+
+function autoResetPrintSheetsIfNewDay_(ss) {
+  const props = PropertiesService.getScriptProperties();
+  const sessionKey = getWibDateKey_() + '_' + getSessionCutoffWibMs_();
+  const lastKey = props.getProperty('LAST_PRINT_RESET_KEY');
+  if (lastKey !== sessionKey) {
+    resetCetakHarian_(ss);
+    props.setProperty('LAST_PRINT_RESET_KEY', sessionKey);
+  }
+}
+
 function doGet(e) {
   try {
     const action = (e && e.parameter && e.parameter.action) || 'list';
     const scope = (e && e.parameter && e.parameter.scope) || 'session';
     const ss = getTargetSpreadsheet_();
     const sh = getOrCreateDataSheet_();
+    autoResetPrintSheetsIfNewDay_(ss);
     const printLinks = getPrintLinks_(ss);
     const values = sh.getDataRange().getValues();
     if (values.length <= 1) {
@@ -406,6 +439,7 @@ function doPost(e) {
     const rec = body.record;
     const ss = getTargetSpreadsheet_();
     const sh = getOrCreateDataSheet_();
+    autoResetPrintSheetsIfNewDay_(ss);
     const values = sh.getDataRange().getValues();
     const targetNo = String(rec.noUjian).trim().toUpperCase();
     let rowIdx = -1;
