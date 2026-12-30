@@ -1292,9 +1292,9 @@ function buildA5SheetHtml(rec) {
     .map(
       (m, i) => `
       <tr>
-        <td style="width:7%; text-align:center;">${i + 1}</td>
+        <td class="col-no">${i + 1}</td>
         <td>${escapeHtml(m.nama)}</td>
-        <td style="width:22%; text-align:center; font-weight:700; color:${m.fail ? '#991b1b' : '#15803d'};">${m.fail ? 'TIDAK LULUS' : 'LULUS'}</td>
+        <td class="col-status" style="color:${m.fail ? '#991b1b' : '#15803d'};">${m.fail ? 'TIDAK LULUS' : 'LULUS'}</td>
       </tr>`
     )
     .join('');
@@ -1304,14 +1304,14 @@ function buildA5SheetHtml(rec) {
     : `<table class="a5-table">
         <thead>
           <tr>
-            <th style="width:14%; text-align:center;">Kode</th>
+            <th class="col-kode">Kode</th>
             <th>Rincian Kesalahan yang Dilanggar</th>
           </tr>
         </thead>
         <tbody>
           ${kesalahanObjs
             .map(
-              (k) => `<tr><td style="text-align:center;"><strong>${escapeHtml(k.kode)}</strong></td><td>${escapeHtml(k.teks)}</td></tr>`
+              (k) => `<tr><td class="col-kode">${escapeHtml(k.kode)}</td><td>${escapeHtml(k.teks)}</td></tr>`
             )
             .join('')}
         </tbody>
@@ -1335,26 +1335,14 @@ function buildA5SheetHtml(rec) {
           <small>Dasar: Perpol No. 5/2021 jo. Perpol No. 2/2023 &amp; Kep Kakorlantas Polri No. Kep/105/VIII/2023</small>
         </div>
 
-        <table class="a5-meta">
-          <tr>
-            <td style="width:24%;"><strong>No. Ujian</strong></td>
-            <td style="width:28%;">: ${escapeHtml(rec.noUjian)}</td>
-            <td style="width:22%;"><strong>Golongan SIM</strong></td>
-            <td>: ${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</td>
-          </tr>
-          <tr>
-            <td><strong>Nama Pemohon</strong></td>
-            <td>: ${escapeHtml(rec.nama)}</td>
-            <td><strong>Tahap Ujian</strong></td>
-            <td>: ${escapeHtml(rec.permohonan)}</td>
-          </tr>
-          <tr>
-            <td><strong>Tanggal / Jam</strong></td>
-            <td>: ${formatDateTimeID(rec.waktuApprove || rec.waktuDaftar)}</td>
-            <td><strong>Kode Verifikasi</strong></td>
-            <td>: ${escapeHtml(rec.kodeVerifikasi || '-')}</td>
-          </tr>
-        </table>
+        <div class="a5-meta-grid">
+          <div class="a5-meta-item"><span class="a5-meta-lbl">No. Ujian</span><span class="a5-meta-val">: ${escapeHtml(rec.noUjian)}</span></div>
+          <div class="a5-meta-item"><span class="a5-meta-lbl">Golongan SIM</span><span class="a5-meta-val">: ${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</span></div>
+          <div class="a5-meta-item"><span class="a5-meta-lbl">Nama Pemohon</span><span class="a5-meta-val">: ${escapeHtml(rec.nama)}</span></div>
+          <div class="a5-meta-item"><span class="a5-meta-lbl">Tahap Ujian</span><span class="a5-meta-val">: ${escapeHtml(rec.permohonan)}</span></div>
+          <div class="a5-meta-item"><span class="a5-meta-lbl">Tanggal / Jam</span><span class="a5-meta-val">: ${formatDateTimeID(rec.waktuApprove || rec.waktuDaftar)}</span></div>
+          <div class="a5-meta-item"><span class="a5-meta-lbl">Kode Verifikasi</span><span class="a5-meta-val">: ${escapeHtml(rec.kodeVerifikasi || '-')}</span></div>
+        </div>
 
         <div class="a5-status-box ${isLulus ? 'lulus' : 'tidak'}">
           HASIL UJIAN PRAKTIK ${isR2 ? 'R2' : 'R4'}: ${escapeHtml(rec.status)}
@@ -1363,9 +1351,9 @@ function buildA5SheetHtml(rec) {
         <table class="a5-table">
           <thead>
             <tr>
-              <th style="text-align:center;">No</th>
+              <th class="col-no">No</th>
               <th>${isR2 ? 'Materi Uji Sirkuit Roda 2 (R2)' : 'Materi Uji Lapangan Roda 4 (R4)'}</th>
-              <th style="text-align:center;">Status</th>
+              <th class="col-status">Status</th>
             </tr>
           </thead>
           <tbody>${materiRows}</tbody>
@@ -1943,7 +1931,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    navigator.serviceWorker.register('./sw.js?v=16').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=17').catch(() => {});
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {

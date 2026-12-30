@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Cetak Massal A5 — SIMPRO Satpas Polresta Banyuwangi</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=16" />
+  <link rel="stylesheet" href="./styles.css?v=17" />
   <style>
     .batch-bar {
       background: linear-gradient(135deg, #081d38, #134074);
@@ -132,8 +132,8 @@
   <!-- Area Cetak A5 Multi-Halaman -->
   <section id="printArea" aria-label="Area Cetak Massal A5"></section>
 
-  <script src="./qr.js?v=16"></script>
-  <script src="./rubrik.js?v=16"></script>
+  <script src="./qr.js?v=17"></script>
+  <script src="./rubrik.js?v=17"></script>
   <script>
     const GAS_URL = 'https://script.google.com/macros/s/AKfycbx1VIrTmG13f1SU8WO-uI4Dk5sPZ1xj6YdYzRE_aCsD3gilm4JrumzeIPuxY4mtyysWVA/exec';
     const AUTH_TOKEN_KEY = 'simpro_session_token_v2';
@@ -227,16 +227,16 @@
 
       const materiRows = materiChecks.map((m, i) => `
         <tr>
-          <td style="width:7%; text-align:center;">${i + 1}</td>
+          <td class="col-no">${i + 1}</td>
           <td>${esc(m.nama)}</td>
-          <td style="width:22%; text-align:center; font-weight:700; color:${m.fail ? '#991b1b' : '#15803d'};">${m.fail ? 'TIDAK LULUS' : 'LULUS'}</td>
+          <td class="col-status" style="color:${m.fail ? '#991b1b' : '#15803d'};">${m.fail ? 'TIDAK LULUS' : 'LULUS'}</td>
         </tr>`).join('');
 
       const detailErrors = isLulus
         ? `<div class="a5-note" style="font-style:italic; text-align:center;">Nihil — Peserta tidak melakukan kesalahan pada seluruh materi ujian praktik ${isR2 ? 'R2' : 'R4'}.</div>`
         : `<table class="a5-table">
-            <thead><tr><th style="width:14%; text-align:center;">Kode</th><th>Rincian Kesalahan yang Dilanggar</th></tr></thead>
-            <tbody>${kesalahanObjs.map((k) => `<tr><td style="text-align:center;"><strong>${esc(k.kode)}</strong></td><td>${esc(k.teks)}</td></tr>`).join('')}</tbody>
+            <thead><tr><th class="col-kode">Kode</th><th>Rincian Kesalahan yang Dilanggar</th></tr></thead>
+            <tbody>${kesalahanObjs.map((k) => `<tr><td class="col-kode">${esc(k.kode)}</td><td>${esc(k.teks)}</td></tr>`).join('')}</tbody>
           </table>`;
 
       const tindak = isLulus
@@ -257,23 +257,17 @@
               <h2>${esc(activeSettings.judulA5)} — ${isR2 ? 'RODA 2 (R2)' : 'RODA 4 (R4)'}</h2>
               <small>Dasar: Perpol No. 5/2021 jo. Perpol No. 2/2023 &amp; Kep Kakorlantas Polri No. Kep/105/VIII/2023</small>
             </div>
-            <table class="a5-meta">
-              <tr>
-                <td style="width:24%;"><strong>No. Ujian</strong></td><td style="width:28%;">: ${esc(rec.noUjian)}</td>
-                <td style="width:22%;"><strong>Golongan SIM</strong></td><td>: ${esc(info.nama)} (${esc(rec.kategori)})</td>
-              </tr>
-              <tr>
-                <td><strong>Nama Pemohon</strong></td><td>: ${esc(rec.nama)}</td>
-                <td><strong>Tahap Ujian</strong></td><td>: ${esc(rec.permohonan)}</td>
-              </tr>
-              <tr>
-                <td><strong>Tanggal / Jam</strong></td><td>: ${fmtDateTime(rec.waktuApprove || rec.waktuDaftar)}</td>
-                <td><strong>Kode Verifikasi</strong></td><td>: ${esc(rec.kodeVerifikasi || '-')}</td>
-              </tr>
-            </table>
+            <div class="a5-meta-grid">
+              <div class="a5-meta-item"><span class="a5-meta-lbl">No. Ujian</span><span class="a5-meta-val">: ${esc(rec.noUjian)}</span></div>
+              <div class="a5-meta-item"><span class="a5-meta-lbl">Golongan SIM</span><span class="a5-meta-val">: ${esc(info.nama)} (${esc(rec.kategori)})</span></div>
+              <div class="a5-meta-item"><span class="a5-meta-lbl">Nama Pemohon</span><span class="a5-meta-val">: ${esc(rec.nama)}</span></div>
+              <div class="a5-meta-item"><span class="a5-meta-lbl">Tahap Ujian</span><span class="a5-meta-val">: ${esc(rec.permohonan)}</span></div>
+              <div class="a5-meta-item"><span class="a5-meta-lbl">Tanggal / Jam</span><span class="a5-meta-val">: ${fmtDateTime(rec.waktuApprove || rec.waktuDaftar)}</span></div>
+              <div class="a5-meta-item"><span class="a5-meta-lbl">Kode Verifikasi</span><span class="a5-meta-val">: ${esc(rec.kodeVerifikasi || '-')}</span></div>
+            </div>
             <div class="a5-status-box ${isLulus ? 'lulus' : 'tidak'}">HASIL UJIAN PRAKTIK ${isR2 ? 'R2' : 'R4'}: ${esc(rec.status)}</div>
             <table class="a5-table">
-              <thead><tr><th style="text-align:center;">No</th><th>${isR2 ? 'Materi Uji Sirkuit Roda 2 (R2)' : 'Materi Uji Lapangan Roda 4 (R4)'}</th><th style="text-align:center;">Status</th></tr></thead>
+              <thead><tr><th class="col-no">No</th><th>${isR2 ? 'Materi Uji Sirkuit Roda 2 (R2)' : 'Materi Uji Lapangan Roda 4 (R4)'}</th><th class="col-status">Status</th></tr></thead>
               <tbody>${materiRows}</tbody>
             </table>
             ${detailErrors}
