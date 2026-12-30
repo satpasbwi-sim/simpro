@@ -4,8 +4,8 @@
    Berbasis Perpol 5/2021 jo. Perpol 2/2023 & Kep Kakorlantas 105/VIII/2023
    ===================================================================== */
 
-const STORAGE_KEY = 'e_uprak_records_v1';
-const SETTINGS_KEY = 'e_uprak_settings_v2';
+const STORAGE_KEY = 'simpro_records_v1';
+const SETTINGS_KEY = 'simpro_settings_v1';
 
 const DEFAULT_SETTINGS = {
   kopBaris1: 'KEPOLISIAN NEGARA REPUBLIK INDONESIA',
@@ -91,7 +91,7 @@ function generateVerifyCode(noUjian) {
 function buildCekUrl(noUjian) {
   const dir = window.location.origin && window.location.origin !== 'null'
     ? `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, '')}`
-    : 'https://satpasbwi-sim.github.io/e-uprak-sim/';
+    : 'https://satpasbwi-sim.github.io/simpro/';
   return `${dir}index.html?mode=pemohon&cek=${encodeURIComponent(noUjian)}`;
 }
 

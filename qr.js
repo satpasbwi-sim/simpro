@@ -226,7 +226,7 @@
   }
 
   global.generateQRSvg = function (text, pixelSize = 110) {
-    const mat = makeMatrix(String(text || 'E-UPRAK-SIM'));
+    const mat = makeMatrix(String(text || 'SIMPRO'));
     const size = mat.length;
     const quiet = 2;
     const total = size + quiet * 2;

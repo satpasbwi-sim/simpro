@@ -1,41 +1,22 @@
-# Panduan Instalasi & Penggunaan E-UPRAK SIM (PWA)
+# Panduan Instalasi & Penggunaan SIMPRO (Sistem Penilaian Praktik SIM Online)
 
-Aplikasi **E-UPRAK SIM** adalah Progressive Web App (PWA) untuk digitalisasi alur **Pendaftaran Peserta -> Uji Praktik (R2 & R4) -> Penilaian Checklist Kesalahan oleh Penguji -> Approval 2 Penguji -> Cetak A5 + QR Cek Hasil Mandiri + Layar Monitor TV + Sinkronisasi Google Sheets**.
+**SIMPRO** (*Sistem Penilaian Praktik SIM Online*) — **Satpas Polresta Banyuwangi - Pokja Praktik SIM** adalah Progressive Web App (PWA) untuk digitalisasi alur **Pendaftaran Peserta -> Uji Praktik (R2 & R4) -> Penilaian Checklist Kesalahan oleh Penguji -> Approval 2 Penguji -> Cetak A5 + QR Cek Hasil Mandiri + Hasil Ujian Praktik + Sinkronisasi Google Sheets**.
 
-## 1. Cara Menjalankan PWA Secara Lokal (Uji Coba di Laptop/PC)
-Buka PowerShell di folder `e-uprak-sim`, lalu jalankan salah satu server lokal (agar fitur PWA & Service Worker aktif):
+## 1. Link Live Aplikasi (GitHub Pages HTTPS)
+- **Poster / Tampilan QR Code Pemohon:** `https://satpasbwi-sim.github.io/simpro/qr-pemohon.html`
+- **Portal Pemohon (Pop-up Daftar & Cek Hasil):** `https://satpasbwi-sim.github.io/simpro/index.html?mode=pemohon`
+- **PWA SIMPRO R2 (Aiptu Bakhrul Ilmi, S.H.):** `https://satpasbwi-sim.github.io/simpro/penguji-r2.html`
+- **PWA SIMPRO R4 (Aipda Sri Hadi Utomo, S.H.):** `https://satpasbwi-sim.github.io/simpro/penguji-r4.html`
 
+## 2. Cara Menjalankan Lokal di Laptop/PC
+Buka PowerShell di folder `simpro`, lalu jalankan:
 ```powershell
-# Jika sudah terpasang Python:
 python -m http.server 8080
-
-# Atau jika menggunakan Node.js:
+# atau
 npx serve . -l 8080
 ```
-Lalu buka browser Chrome/Edge ke: `http://localhost:8080`
-*(Atau untuk preview cepat tanpa install PWA, file `index.html` juga bisa langsung dibuka di browser).*
+Buka browser Chrome/Edge ke `http://localhost:8080`.
 
-## 2. Cara Deploy Gratis (Agar Bisa Di-install di HP Pemohon & Tablet Penguji)
-PWA dapat di-host **100% gratis** menggunakan **GitHub Pages**, **Firebase Hosting**, atau **Netlify** (karena 100% file statis HTML/CSS/JS tanpa backend server):
-- Upload isi folder `e-uprak-sim/` ke GitHub Pages / Netlify / Firebase Hosting.
-- Buka link HTTPS-nya di HP Android/iOS atau Tablet Penguji -> klik tombol **"+ Install Aplikasi"** (atau *Add to Home Screen*).
-
-## 3. Cara Menghubungkan ke Google Sheets (Sinkronisasi Real-Time Multi-Perangkat)
-Agar data yang diinput **Pemohon** di Kiosk/HP langsung muncul di **Tablet Penguji**, **Komputer Cetak A5**, dan **Layar Monitor TV**:
-1. Buka Google Sheet pendukung yang sudah dibuatkan.
-2. Klik menu **Ekstensi (Extensions) -> Apps Script**.
-3. Hapus kode bawaan, lalu salin-tempel seluruh isi file `google-apps-script/Code.gs`.
-4. Klik **Terapkan (Deploy) -> Deployment baru (New deployment)**.
-5. Pilih jenis: **Aplikasi web (Web app)**:
-   - Jalankan sebagai: **Saya (Me)**
-   - Yang memiliki akses: **Siapa saja (Anyone)**
-6. Klik **Terapkan**, izinkan akses, lalu salin **URL Aplikasi Web** (berakhiran `/exec`).
-7. Buka PWA E-UPRAK SIM -> tab **Rekap & Pengaturan** -> tempel URL tersebut pada kolom **URL Web App Google Apps Script** -> klik **Simpan Pengaturan**.
-
-## 4. Cara Cetak Lembar Hasil Ukuran A5
-1. Di tab **Penilaian Penguji** (PIN default: `1234`), pilih peserta -> centang kesalahan (atau biarkan kosong jika Lulus) -> isi nama Penguji I & II -> klik **Approve & Cetak A5**.
-2. Pada dialog Print Chrome/Edge:
-   - **Ukuran Kertas (Paper Size):** pilih **A5** (`148 × 210 mm`).
-   - **Margin:** Default / Minimum.
-   - **Background graphics:** Centang (agar kotak status hijau/merah tercetak jelas).
-3. Klik **Print** (atau **Save as PDF** untuk arsip elektronik).
+## 3. Cara Edit Hasil Cetak A5
+1. **Langsung di Aplikasi:** Tab **Rekap & Pengaturan** -> ubah Kop Baris 1, Kop Baris 2, Sub-Kop/Alamat, Judul Lembar A5, atau Nama Penguji Default R2/R4 -> **Simpan Pengaturan**.
+2. **Template Google Docs A5 di Google Drive:** Buka folder Drive **SIMPRO** (`Template Hasil Uji Praktik SIM (A5 - Dapat Diedit)`) untuk mengedit desain/logo secara bebas.

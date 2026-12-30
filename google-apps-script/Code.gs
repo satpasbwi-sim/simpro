@@ -1,6 +1,6 @@
 /**
- * Google Apps Script — Backend Sinkronisasi Real-Time PWA E-UPRAK SIM <-> Google Sheets
- * Terhubung otomatis dengan Google Sheet E-UPRAK SIM (4 Tab: Data, Rubrik, Golongan, Dashboard)
+ * Google Apps Script — Backend Sinkronisasi Real-Time PWA SIMPRO <-> Google Sheets
+ * Terhubung otomatis dengan Google Sheet SIMPRO (4 Tab: Data, Rubrik, Golongan, Dashboard)
  */
 
 const SHEET_DATA = 'Data_Uji_Praktik';
@@ -147,7 +147,7 @@ function setupAllTabs() {
   if (!shDash) {
     shDash = ss.insertSheet(SHEET_DASHBOARD);
     const dashRows = [
-      ['DASHBOARD REKAPITULASI UJIAN PRAKTIK SIM (E-UPRAK SIM)', '', '', '', ''],
+      ['DASHBOARD REKAPITULASI UJIAN PRAKTIK SIM (SIMPRO)', '', '', '', ''],
       ['Dasar: Perpol No. 5/2021 jo. Perpol No. 2/2023 & Kep Kakorlantas Polri No. Kep/105/VIII/2023', '', '', '', ''],
       ['', '', '', '', ''],
       ['RINGKASAN KESELURUHAN', 'Jumlah', 'Persentase', '', ''],
