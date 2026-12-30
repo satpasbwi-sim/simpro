@@ -949,6 +949,13 @@ tr:hover td {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .a5-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
   }
 
   .a5-kop {

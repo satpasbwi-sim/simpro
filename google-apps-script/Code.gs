@@ -227,108 +227,14 @@ function findRowByText_(values, colIdx, prefix) {
 function populatePrintSheet_(ss, rec, batasUlang) {
   const isR2 = String(rec.kategori || '').toUpperCase() === 'R2';
   const sh = ensurePrintSheet_(ss, isR2 ? 'R2' : 'R4');
-  const codes = Array.isArray(rec.kesalahan) ? rec.kesalahan : [];
-  const codeSet = new Set(codes);
-  const isLulus = String(rec.status || '').toUpperCase() === 'LULUS';
 
-  const tz = Session.getScriptTimeZone() || 'Asia/Jakarta';
-  const tglStr = rec.waktuApprove || rec.waktuDaftar
-    ? Utilities.formatDate(new Date(rec.waktuApprove || rec.waktuDaftar), tz, 'dd MMM yyyy, HH:mm')
-    : '-';
-
-  // Deteksi baris secara dinamis agar aman jika user menambah/menghapus baris kop atau logo
-  const allVals = sh.getRange(1, 1, Math.max(sh.getLastRow(), 32), 5).getValues();
+  // Temukan baris "No. Ujian" lalu cukup perbarui sel dropdown (C7 di R2 / C8 di R4)
+  // agar seluruh rumus dinamis VLOOKUP / REGEXMATCH / QR Code tetap utuh!
+  const allVals = sh.getRange(1, 1, Math.max(sh.getLastRow(), 20), 5).getValues();
   const rNoUjian = findRowByText_(allVals, 0, 'No. Ujian');
-  const rHasil = findRowByText_(allVals, 0, 'HASIL UJIAN PRAKTIK');
-  const rMateriHdr = findRowByText_(allVals, 0, 'No');
-  const rRincian = findRowByText_(allVals, 0, 'Rincian Kesalahan');
-  let rSig = -1;
-  for (let i = 0; i < allVals.length; i++) {
-    if (String(allVals[i][2] || '').toLowerCase().indexOf('disetujui') >= 0 ||
-        String(allVals[i][0] || '').toLowerCase().indexOf('disetujui') >= 0) {
-      rSig = i + 1;
-      break;
-    }
-  }
+  const rowMeta = rNoUjian > 0 ? rNoUjian : (isR2 ? 7 : 8);
 
-  const rowMeta = rNoUjian > 0 ? rNoUjian : 7;
-  sh.getRange(rowMeta, 3).setValue(rec.noUjian || '-');
-  sh.getRange(rowMeta, 5).setValue('SIM ' + String(rec.golongan || '').replace('_', ' ') + ' (' + (isR2 ? 'R2' : 'R4') + ')');
-  sh.getRange(rowMeta + 1, 3).setValue(rec.nama || '-');
-  sh.getRange(rowMeta + 1, 5).setValue(rec.permohonan || '-');
-  sh.getRange(rowMeta + 2, 3).setValue(tglStr);
-  sh.getRange(rowMeta + 2, 5).setValue(rec.kodeVerifikasi || '-');
-
-  const rowStatus = rHasil > 0 ? rHasil : rowMeta + 4;
-  const statusCell = sh.getRange(rowStatus, 1, 1, 5);
-  statusCell.setValue('HASIL UJIAN PRAKTIK ' + (isR2 ? 'R2' : 'R4') + ': ' + (rec.status || 'MENUNGGU'));
-  if (isLulus) {
-    statusCell.setBackground('#DCFCE7').setFontColor('#14532D');
-  } else if (rec.status === 'TIDAK LULUS') {
-    statusCell.setBackground('#FEE2E2').setFontColor('#7F1D1D');
-  } else {
-    statusCell.setBackground('#FEF3C7').setFontColor('#92400E');
-  }
-
-  // Evaluasi status tiap materi
-  const hasAny = (list) => list.some((c) => codeSet.has(c));
-  const materiChecks = isR2
-    ? [
-        hasAny(['R2-01', 'R2-02', 'R2-03', 'R2-04', 'RD-01', 'RD-02']),
-        hasAny(['R2-05', 'R2-06', 'RD-03']),
-        hasAny(['R2-07', 'R2-08']),
-        hasAny(['R2-09', 'R2-10', 'R2-11', 'RD-04']),
-        hasAny(['R2-12', 'R2-13', 'RD-05'])
-      ]
-    : [
-        hasAny(['R4-01', 'RDI-01']),
-        hasAny(['R4-02', 'R4-03', 'R4-04', 'RDI-02', 'RDI-03']),
-        hasAny(['R4-05', 'R4-06']),
-        hasAny(['R4-07', 'R4-08', 'R4-09', 'RDI-04']),
-        hasAny(['R4-10', 'R4-11', 'R4-12', 'R4-13', 'RDI-05', 'RDI-06'])
-      ];
-
-  const rowMateriStart = rMateriHdr > 0 ? rMateriHdr + 1 : rowStatus + 3;
-  for (let i = 0; i < materiChecks.length; i++) {
-    const cell = sh.getRange(rowMateriStart + i, 5);
-    if (rec.status === 'MENUNGGU') {
-      cell.setValue('-').setFontColor('#475569').setBackground('#FFFFFF');
-    } else if (materiChecks[i]) {
-      cell.setValue('TIDAK LULUS').setFontColor('#991B1B').setBackground('#FEE2E2');
-    } else {
-      cell.setValue('LULUS').setFontColor('#15803D').setBackground('#DCFCE7');
-    }
-  }
-
-  // Rincian kesalahan, catatan, dan keterangan tindak lanjut
-  const rowDetail = rRincian > 0 ? rRincian + 1 : rowMateriStart + 7;
-  if (codes.length === 0) {
-    sh.getRange(rowDetail, 1).setValue('Nihil — Peserta tidak melakukan kesalahan pada seluruh materi ujian praktik.');
-  } else {
-    const lines = codes.map((c, idx) => (idx + 1) + '. [' + c + '] ' + (RUBRIK_MAP[c] || c));
-    sh.getRange(rowDetail, 1).setValue(lines.join('\n'));
-  }
-
-  sh.getRange(rowDetail + 1, 1).setValue('Catatan Penguji: ' + (rec.catatan || '-'));
-  const tindak = isLulus
-    ? 'Keterangan: Peserta dinyatakan LULUS Uji Praktik ' + (isR2 ? 'R2' : 'R4') + ' dan berhak melanjutkan ke tahapan pencetakan SIM di Satpas Polresta Banyuwangi.'
-    : 'Kesempatan Ujian Ulang: Sesuai Perpol 5/2021 Ps. 19 ayat (4) & Kep/105/VIII/2023 Huruf M, ujian ulang maks. 2x dalam 14 hari kerja (batas s.d. ' + (batasUlang || '-') + ').';
-  sh.getRange(rowDetail + 2, 1).setValue(tindak);
-
-  // Blok 1 Penguji (sesuai layout terbaru di Cetak A5 R2 & R4: posisi tengah C:D + QR di E)
-  const rowSigHdr = rSig > 0 ? rSig : rowDetail + 4;
-  const defP1 = isR2 ? 'AIPTU BAKHRUL ILMI, S.H.' : 'AIPDA SRI HADI UTOMO, S.H.';
-  sh.getRange(rowSigHdr, 1, 1, 2).clearContent();
-  sh.getRange(rowSigHdr, 3).setValue(isR2 ? 'Disetujui / Penguji R2,' : 'Disetujui / Penguji R4,');
-  sh.getRange(rowSigHdr + 3, 1, 1, 2).clearContent();
-  sh.getRange(rowSigHdr + 4, 1, 1, 2).clearContent();
-  sh.getRange(rowSigHdr + 3, 3).setValue(rec.penguji1Nama || defP1);
-  sh.getRange(rowSigHdr + 4, 3).setValue(rec.penguji1Nrp ? 'NRP ' + rec.penguji1Nrp : '');
-
-  // QR Code langsung di Sheet kolom E
-  const cekUrl = 'https://satpasbwi-sim.github.io/simpro/index.html?mode=pemohon&cek=' + encodeURIComponent(rec.noUjian || '');
-  sh.getRange(rowSigHdr + 1, 5).setFormula('=IMAGE("https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=" & ENCODEURL("' + cekUrl + '"))');
-
+  sh.getRange(rowMeta, 3).setValue(rec.noUjian || '');
   SpreadsheetApp.flush();
 
   const ssId = ss.getId();

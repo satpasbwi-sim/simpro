@@ -1155,6 +1155,45 @@ function renderTvBoard() {
 }
 
 // -------------------- TAB 5: REKAP & EXPORT --------------------
+function getBatchPrintRecords() {
+  const tglMode = document.getElementById('batchTanggal')?.value || 'TODAY';
+  const katMode = document.getElementById('batchKategori')?.value || 'ALL';
+  const stMode = document.getElementById('batchStatus')?.value || 'ASSESSED';
+  const todayStr = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local
+
+  return records.filter((r) => {
+    if (r.status === 'MENUNGGU') return false;
+    if (katMode !== 'ALL' && r.kategori !== katMode) return false;
+    if (stMode === 'LULUS' && r.status !== 'LULUS') return false;
+    if (stMode === 'TIDAK LULUS' && r.status !== 'TIDAK LULUS') return false;
+    if (tglMode === 'TODAY') {
+      const refIso = r.waktuApprove || r.waktuDaftar;
+      const recDate = refIso ? new Date(refIso).toLocaleDateString('en-CA') : '';
+      if (recDate !== todayStr) return false;
+    }
+    return true;
+  });
+}
+
+function updateBatchCountBadge() {
+  const badge = document.getElementById('batchCountBadge');
+  if (!badge) return;
+  const list = getBatchPrintRecords();
+  badge.textContent = `${list.length} lembar A5 siap cetak`;
+}
+
+function cetakMassalA5() {
+  const list = getBatchPrintRecords();
+  if (list.length === 0) {
+    showToast('Tidak ada peserta yang cocok dengan filter Cetak Massal A5.');
+    return;
+  }
+  const allSheetsHtml = list.map((rec) => buildA5SheetHtml(rec)).join('');
+  document.getElementById('printArea').innerHTML = allSheetsHtml;
+  showToast(`Menyiapkan ${list.length} halaman A5 (1 peserta per lembar)...`);
+  setTimeout(() => window.print(), 150);
+}
+
 function renderRekap() {
   const total = records.length;
   const lulus = records.filter((r) => r.status === 'LULUS').length;
@@ -1165,6 +1204,7 @@ function renderRekap() {
   document.getElementById('statLulus').textContent = lulus;
   document.getElementById('statTidak').textContent = tidak;
   document.getElementById('statMenunggu').textContent = menunggu;
+  updateBatchCountBadge();
 
   const freq = {};
   for (const r of records) {
@@ -1433,6 +1473,12 @@ document.addEventListener('DOMContentLoaded', () => {
     saveLocal();
     syncPullAll(false);
   });
+
+  // Batch A5 print controls
+  ['batchTanggal', 'batchKategori', 'batchStatus'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('change', updateBatchCountBadge);
+  });
+  document.getElementById('btnCetakMassalA5')?.addEventListener('click', cetakMassalA5);
 
   document.getElementById('btnExportCsv').addEventListener('click', exportCsv);
   document.getElementById('btnSeedDemo').addEventListener('click', () => {

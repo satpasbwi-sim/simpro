@@ -307,6 +307,43 @@
         </div>
       </div>
 
+      <!-- Cetak Massal A5 (Banyak Peserta Sekaligus) -->
+      <div class="card">
+        <div class="card-title">
+          <span>🖨️ Cetak Massal A5 (Banyak Peserta Sekaligus)</span>
+          <span class="badge badge-r2" id="batchCountBadge">0 lembar A5</span>
+        </div>
+        <p class="card-sub">Untuk mencetak banyak pemohon sekaligus (1 peserta = 1 halaman A5 penuh dalam 1 kali klik Print), pilih filter di bawah ini:</p>
+        <div class="grid-4" style="margin-bottom:12px;">
+          <div class="form-group" style="margin:0;">
+            <label for="batchTanggal">Tanggal Ujian</label>
+            <select id="batchTanggal">
+              <option value="TODAY">Hari Ini</option>
+              <option value="ALL">Semua Tanggal</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label for="batchKategori">Kategori</label>
+            <select id="batchKategori">
+              <option value="ALL">Semua (R2 &amp; R4)</option>
+              <option value="R2">Roda 2 (R2)</option>
+              <option value="R4">Roda 4 (R4)</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label for="batchStatus">Status Kelulusan</label>
+            <select id="batchStatus">
+              <option value="ASSESSED">Semua Sudah Dinilai</option>
+              <option value="LULUS">LULUS saja</option>
+              <option value="TIDAK LULUS">TIDAK LULUS saja</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin:0; display:flex; align-items:flex-end;">
+            <button type="button" class="btn btn-primary btn-block" id="btnCetakMassalA5">🖨️ Cetak Massal A5</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Akses Cepat Versi PWA & Poster QR -->
       <div class="card">
         <div class="card-title">🔗 Tautan Cepat Aplikasi &amp; QR Code</div>
