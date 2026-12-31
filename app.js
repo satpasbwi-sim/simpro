@@ -9,6 +9,8 @@ const SETTINGS_KEY = 'simpro_settings_v1';
 const AUTH_TOKEN_KEY = 'simpro_session_token_v2';
 const LEGACY_AUTH_KEY = 'simpro_penguji_auth_v1';
 const LOCAL_CLEAR_AFTER_KEY = 'simpro_local_clear_after_v1';
+const OUTBOX_KEY = 'simpro_outbox_v1';
+const REQUEST_TIMEOUT_MS = 30000;
 const NO_UJIAN_REGEX = /^[A-Z0-9][A-Z0-9._-]{0,29}$/;
 
 const DEFAULT_SETTINGS = {
@@ -58,11 +60,6 @@ let isInitialQueueLoading = false;
 let deferredInstallPrompt = null;
 let sigPad1 = null;
 
-function getTahap2Status(rec) {
-  if (!rec || rec.status !== 'LULUS') return '';
-  return rec.statusTahap2 || 'MENUNGGU';
-}
-
 function getAssetBase() {
   return (window.APP_PRESET && window.APP_PRESET.assetBase) || './';
 }
@@ -75,34 +72,7 @@ function isAdminOfficerMode() {
   return pengujiUnlocked && activeMode !== 'pemohon' && !isExaminerOnlyMode();
 }
 
-function getWibDateKeyFromIso(iso) {
-  const d = iso ? new Date(iso) : new Date();
-  if (isNaN(d.getTime())) return '';
-  const wib = new Date(d.getTime() + 7 * 60 * 60 * 1000);
-  const y = wib.getUTCFullYear();
-  const m = String(wib.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(wib.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-function isPreviousDayRecord(rec) {
-  const refIso = rec && (rec.waktuApprove || rec.waktuDaftar);
-  if (!refIso) return false;
-  const recDay = getWibDateKeyFromIso(refIso);
-  const todayDay = getWibDateKeyFromIso(new Date().toISOString());
-  return Boolean(recDay && todayDay && recDay < todayDay);
-}
-
 // -------------------- UTILITIES --------------------
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 function showToast(msg) {
   const el = document.getElementById('toast');
   if (!el) return;
@@ -110,31 +80,6 @@ function showToast(msg) {
   el.classList.add('show');
   clearTimeout(el._timer);
   el._timer = setTimeout(() => el.classList.remove('show'), 3600);
-}
-
-function formatDateTimeID(iso) {
-  if (!iso) return '-';
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return String(iso);
-  return d.toLocaleString('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  });
-}
-
-function formatDateID(dateObj) {
-  if (!dateObj) return '-';
-  const d = typeof dateObj === 'string' ? new Date(dateObj) : dateObj;
-  if (isNaN(d.getTime())) return String(dateObj);
-  return d.toLocaleDateString('id-ID', {
-    weekday: 'long',
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric'
-  });
 }
 
 function normalizePhoneForWa(raw) {
@@ -163,17 +108,6 @@ function generateVerifyCode(noUjian) {
   const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
   const clean = String(noUjian).replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase();
   return `VER-${clean}-${rand}`;
-}
-
-function buildCekUrl(noUjian) {
-  let dir = 'https://satpasbwi-sim.github.io/simpro/';
-  if (window.location.origin && window.location.origin !== 'null') {
-    const cleanPath = window.location.pathname
-      .replace(/[^/]*$/, '')
-      .replace(/\/(r2|r4)\/$/, '/');
-    dir = `${window.location.origin}${cleanPath}`;
-  }
-  return `${dir}index.html?mode=pemohon&cek=${encodeURIComponent(noUjian)}`;
 }
 
 function findRecordByNo(noUjian) {
@@ -214,6 +148,8 @@ function purgeExpiredDailyRecords(notify = false) {
   const cutoffMs = getEffectiveCutoffMs();
   const before = records.length;
   records = records.filter((r) => {
+    // Jangan buang nilai yang belum terkirim atau lembar yang sedang diisi penguji
+    if (r.noUjian === activeRecordNo || isPendingAssessment(r.noUjian)) return true;
     const refIso = r.waktuApprove || r.waktuDaftar;
     const ts = refIso ? new Date(refIso).getTime() : 0;
     return ts >= cutoffMs;
@@ -380,24 +316,12 @@ async function loginWithPin(pin) {
 
       // Jika server langsung mengembalikan records sesi aktif (1 round-trip), pakai langsung!
       if (Array.isArray(json.records)) {
-        const localSigMap = new Map(records.map((r) => [r.noUjian.toUpperCase(), r.ttd1 || '']));
-        const effectiveCutoff = getEffectiveCutoffMs();
-        records = json.records
-          .filter((srv) => {
-            const refIso = srv.waktuApprove || srv.waktuDaftar;
-            const ts = refIso ? new Date(refIso).getTime() : 0;
-            return ts >= effectiveCutoff;
-          })
-          .map((srv) => ({
-            ...srv,
-            ttd1: localSigMap.get(String(srv.noUjian || '').toUpperCase()) || '',
-            ttd2: ''
-          }))
-          .sort((a, b) => String(b.waktuDaftar || '').localeCompare(String(a.waktuDaftar || '')));
+        applyServerRecords(json.records);
         saveLocal();
         updateSyncIndicator('online', 'Terhubung Google Sheets');
         isInitialQueueLoading = false;
         unlockPengujiUI(true);
+        flushOutbox();
         return { ok: true };
       }
 
@@ -435,6 +359,7 @@ async function lockPengujiSession(silent = false) {
 
   updateOfficerGatesUI();
   renderAll();
+  renderOutboxBanner();
 
   if (oldToken && settings.gasUrl) {
     fetch(settings.gasUrl, {
@@ -460,6 +385,187 @@ function unlockPengujiUI(navigateToPenguji = false) {
   renderAll();
 }
 
+// -------------------- ANTREAN KIRIM ULANG (NILAI SAAT SINYAL PUTUS) --------------------
+let isFlushingOutbox = false;
+
+function loadOutbox() {
+  try {
+    const list = JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveOutbox(list) {
+  try {
+    localStorage.setItem(OUTBOX_KEY, JSON.stringify(list));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function findOutboxEntry(noUjian, tahap) {
+  const key = String(noUjian || '').toUpperCase();
+  return loadOutbox().find((x) => x.no === key && x.tahap === tahap) || null;
+}
+
+function isPendingAssessment(noUjian, tahap = 0) {
+  const key = String(noUjian || '').toUpperCase();
+  return loadOutbox().some((x) => x.no === key && (!tahap || x.tahap === tahap));
+}
+
+function removeFromOutbox(id) {
+  saveOutbox(loadOutbox().filter((x) => x.id !== id));
+  renderOutboxBanner();
+}
+
+/** Status sebelum dinilai, agar server tahu bila data sudah diubah perangkat lain. */
+function getAssessmentBase(rec, tahap) {
+  return tahap === 2
+    ? { status: getTahap2Status(rec), kesalahan: rec.kesalahanTahap2 || [] }
+    : { status: rec.status, kesalahan: rec.kesalahan || [] };
+}
+
+function queueAssessment(rec, tahap, base) {
+  const no = rec.noUjian.toUpperCase();
+  const list = loadOutbox();
+  const prev = list.find((x) => x.no === no && x.tahap === tahap);
+  const entry = {
+    id: `${no}|${tahap}|${Date.now()}`,
+    no,
+    tahap,
+    rec,
+    base: prev ? prev.base : base,
+    error: ''
+  };
+  const ok = saveOutbox([...list.filter((x) => x !== prev), entry]);
+  renderOutboxBanner();
+  return ok;
+}
+
+/** Tempelkan nilai yang belum terkirim di atas data server supaya tidak kembali MENUNGGU. */
+function overlayPending(list) {
+  const out = [...list];
+  for (const x of loadOutbox()) {
+    const fields =
+      x.tahap === 2
+        ? ['statusTahap2', 'kesalahanTahap2', 'catatanTahap2', 'pengujiTahap2Nama', 'pengujiTahap2Nrp', 'waktuApproveTahap2']
+        : ['status', 'kesalahan', 'sertakanRuasJalan', 'catatan', 'penguji1Nama', 'penguji1Nrp', 'waktuApprove', 'statusTahap2'];
+    const patch = {};
+    fields.forEach((f) => { patch[f] = x.rec[f]; });
+    const i = out.findIndex((r) => String(r.noUjian || '').toUpperCase() === x.no);
+    if (i === -1) out.push({ ...x.rec });
+    else out[i] = { ...out[i], ...patch };
+  }
+  return out;
+}
+
+function applyServerRecords(serverRecords) {
+  const localSigMap = new Map(records.map((r) => [r.noUjian.toUpperCase(), r.ttd1 || '']));
+  const effectiveCutoff = getEffectiveCutoffMs();
+  // Google Sheets menjadi sumber kebenaran sesi aktif, tetap menghormati tombol Kosongkan Cache Lokal
+  const fresh = serverRecords
+    .filter((srv) => {
+      const refIso = srv.waktuApprove || srv.waktuDaftar;
+      const ts = refIso ? new Date(refIso).getTime() : 0;
+      return ts >= effectiveCutoff;
+    })
+    .map((srv) => ({
+      ...srv,
+      ttd1: localSigMap.get(String(srv.noUjian || '').toUpperCase()) || '',
+      ttd2: ''
+    }));
+  records = overlayPending(fresh)
+    .sort((a, b) => String(b.waktuDaftar || '').localeCompare(String(a.waktuDaftar || '')));
+}
+
+function applyAssessResponse(rec, res, tahap) {
+  const keys = tahap === 2
+    ? ['waktuApproveTahap2', 'batasUjianUlangTahap2', 'statusTahap2']
+    : ['waktuApprove', 'batasUjianUlang', 'kodeVerifikasi', 'status', 'statusTahap2'];
+  keys.forEach((k) => {
+    if (res[k] != null && (res[k] !== '' || k.startsWith('batas') || (k === 'statusTahap2' && tahap === 1))) rec[k] = res[k];
+  });
+  return rec;
+}
+
+/** Kirim semua nilai tertunda, berurutan. Aman diulang: server mengabaikan kiriman yang sama. */
+async function flushOutbox() {
+  if (isFlushingOutbox || !authToken || !settings.gasUrl) return;
+  isFlushingOutbox = true;
+  let sent = 0;
+  try {
+    const list = loadOutbox().filter((x) => !x.conflict);
+    for (const x of list) {
+      const res = x.tahap === 2
+        ? await syncAssessTahap2Record(x.rec, false, x.base, true)
+        : await syncAssessRecord(x.rec, false, x.base, true);
+      if (!res || res.offline || res.authError) break;
+      if (res.ok) {
+        const idx = records.findIndex((r) => r.noUjian.toUpperCase() === x.no);
+        if (idx !== -1 && findOutboxEntry(x.no, x.tahap)?.id === x.id) {
+          records[idx] = applyAssessResponse({ ...records[idx] }, res, x.tahap);
+        }
+        removeFromOutbox(x.id);
+        sent++;
+        continue;
+      }
+      saveOutbox(loadOutbox().map((y) => (y.id === x.id
+        ? { ...y, error: res.error || 'Ditolak server.', conflict: res.code === 'ASSESS_CONFLICT' }
+        : y)));
+    }
+  } finally {
+    isFlushingOutbox = false;
+    renderOutboxBanner();
+  }
+  if (sent) {
+    saveLocal();
+    if (!activeRecordNo) renderAll();
+    showToast(`${sent} penilaian tertunda berhasil terkirim ke Google Sheets.`);
+  }
+}
+
+function renderOutboxBanner() {
+  let bar = document.getElementById('outboxBanner');
+  const list = activeMode === 'pemohon' ? [] : loadOutbox();
+  if (list.length === 0) {
+    bar?.remove();
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'outboxBanner';
+    bar.className = 'alert alert-warn no-print';
+    bar.setAttribute('role', 'status');
+    document.querySelector('main')?.prepend(bar);
+  }
+  const failed = list.filter((x) => x.error);
+  bar.innerHTML = `
+    <strong>⏳ ${list.length} penilaian belum terkirim ke Google Sheets.</strong>
+    ${authToken ? 'Akan dikirim otomatis saat sinyal kembali.' : 'Masukkan PIN Petugas agar dapat dikirim.'} Jangan hapus data aplikasi ini.
+    ${failed.map((x) => `
+      <div style="margin-top:6px;">• <strong>${escapeHtml(x.no)}</strong> Tahap ${x.tahap === 2 ? 'II' : 'I'}: ${escapeHtml(x.error)}
+        <button type="button" class="btn btn-outline btn-sm" data-action="outbox-discard" data-no="${escapeHtml(x.id)}">Hapus dari antrean</button>
+      </div>`).join('')}
+    <div class="btn-group" style="margin-top:8px;">
+      <button type="button" class="btn btn-primary btn-sm" data-action="outbox-send">Kirim sekarang</button>
+    </div>`;
+}
+
+/** fetch dengan batas waktu, supaya sinyal lemah tidak membuat tombol menggantung. */
+async function fetchWithTimeout(url, options = {}) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { ...options, signal: ctl.signal });
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // -------------------- API SYNC --------------------
 async function fetchPublicConfig() {
   if (!settings.gasUrl) return;
@@ -480,12 +586,11 @@ async function syncRegisterRecord(rec) {
     return { ok: false, offline: true, error: 'URL backend belum diatur.' };
   }
   try {
-    const res = await fetch(settings.gasUrl, {
+    const json = await fetchWithTimeout(settings.gasUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'register', record: rec })
+      body: JSON.stringify({ action: 'register', token: isAdminOfficerMode() ? authToken : '', record: rec })
     });
-    const json = await res.json();
     if (json && json.ok) {
       updateSyncIndicator('online', 'Terhubung Google Sheets');
     }
@@ -497,7 +602,7 @@ async function syncRegisterRecord(rec) {
   }
 }
 
-async function syncAssessRecord(rec, preparePrint = false) {
+async function syncAssessRecord(rec, preparePrint = false, base = null, queued = false) {
   if (!settings.gasUrl || !authToken) {
     return { ok: false, authError: !authToken, error: 'Sesi petugas belum aktif.' };
   }
@@ -506,14 +611,15 @@ async function syncAssessRecord(rec, preparePrint = false) {
       action: 'assess',
       token: authToken,
       preparePrint: !!preparePrint,
+      base,
+      assessedAt: queued ? rec.waktuApprove : '',
       record: { ...rec, ttd1: '', ttd2: '' }
     };
-    const res = await fetch(settings.gasUrl, {
+    const json = await fetchWithTimeout(settings.gasUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload)
     });
-    const json = await res.json();
     if (json && json.authError) {
       await lockPengujiSession(true);
       showToast('Sesi petugas berakhir. Silakan masukkan PIN kembali.');
@@ -531,7 +637,7 @@ async function syncAssessRecord(rec, preparePrint = false) {
   }
 }
 
-async function syncAssessTahap2Record(rec, preparePrint = false) {
+async function syncAssessTahap2Record(rec, preparePrint = false, base = null, queued = false) {
   if (!settings.gasUrl || !authToken) {
     return { ok: false, authError: !authToken, error: 'Sesi petugas belum aktif.' };
   }
@@ -540,6 +646,8 @@ async function syncAssessTahap2Record(rec, preparePrint = false) {
       action: 'assessTahap2',
       token: authToken,
       preparePrint: !!preparePrint,
+      base,
+      assessedAt: queued ? rec.waktuApproveTahap2 : '',
       record: {
         noUjian: rec.noUjian,
         statusTahap2: rec.statusTahap2,
@@ -549,12 +657,11 @@ async function syncAssessTahap2Record(rec, preparePrint = false) {
         pengujiTahap2Nrp: rec.pengujiTahap2Nrp || ''
       }
     };
-    const res = await fetch(settings.gasUrl, {
+    const json = await fetchWithTimeout(settings.gasUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload)
     });
-    const json = await res.json();
     if (json && json.authError) {
       await lockPengujiSession(true);
       showToast('Sesi petugas berakhir. Silakan masukkan PIN kembali.');
@@ -656,21 +763,7 @@ async function syncPullAll(silent = false) {
     }
     if (json && json.ok && Array.isArray(json.records)) {
       if (json.settings) applyServerSettings(json.settings);
-      const localSigMap = new Map(records.map((r) => [r.noUjian.toUpperCase(), r.ttd1 || '']));
-      const effectiveCutoff = getEffectiveCutoffMs();
-      // Google Sheets menjadi sumber kebenaran sesi aktif, tetap menghormati tombol Kosongkan Cache Lokal
-      records = json.records
-        .filter((srv) => {
-          const refIso = srv.waktuApprove || srv.waktuDaftar;
-          const ts = refIso ? new Date(refIso).getTime() : 0;
-          return ts >= effectiveCutoff;
-        })
-        .map((srv) => ({
-          ...srv,
-          ttd1: localSigMap.get(String(srv.noUjian || '').toUpperCase()) || '',
-          ttd2: ''
-        }))
-        .sort((a, b) => String(b.waktuDaftar || '').localeCompare(String(a.waktuDaftar || '')));
+      applyServerRecords(json.records);
       saveLocal();
       updateSyncIndicator('online', 'Terhubung Google Sheets');
       renderAll();
@@ -1094,7 +1187,19 @@ async function handleDaftarSubmit(e) {
     submitBtn.textContent = 'Daftarkan Peserta Uji Praktik';
   }
 
-  if (!srvRes.ok && !srvRes.offline) {
+  if (!srvRes.ok && srvRes.offline) {
+    // Isian sengaja dibiarkan supaya pemohon tinggal menekan tombol lagi
+    box.style.display = 'block';
+    box.innerHTML = `
+      <div class="alert alert-warn" style="margin:0;">
+        <strong>⚠️ Pendaftaran BELUM terkirim.</strong><br/>
+        Koneksi internet terputus atau terlalu lambat. Isian Anda masih ada; periksa sinyal lalu tekan <strong>Daftarkan Peserta Uji Praktik</strong> sekali lagi. Jika muncul keterangan nomor sudah terdaftar, periksa lewat menu Cek Hasil Peserta.
+      </div>`;
+    showToast('Pendaftaran belum terkirim. Periksa sinyal lalu coba lagi.');
+    return;
+  }
+
+  if (!srvRes.ok) {
     box.style.display = 'block';
     const suggestHtml = srvRes.suggestedNo
       ? `<div class="btn-group" style="margin-top:8px;">
@@ -1732,7 +1837,9 @@ function openLockedResultPopup(rec, justSaved = false, tahap = 1) {
     titleEl.textContent = isT2 ? 'Tahap II Terkunci & Sudah Dinilai' : 'Sudah Terkunci & Sudah Dinilai';
   }
   if (subEl) {
-    subEl.textContent = justSaved
+    subEl.textContent = isPendingAssessment(rec.noUjian, isT2 ? 2 : 1)
+      ? 'Sinyal terputus: nilai tersimpan di perangkat ini, BELUM terkirim ke Google Sheets. Akan dikirim otomatis saat sinyal kembali.'
+      : justSaved
       ? `Penilaian ${isT2 ? 'Tahap II (Ruas Jalan)' : 'Tahap I (Lapangan)'} berhasil di-approve, disimpan, dan terkunci.`
       : `Peserta ini sudah selesai dinilai ${isT2 ? 'Tahap II (Ruas Jalan)' : 'Tahap I (Lapangan)'} dan hasilnya telah terkunci.`;
   }
@@ -1984,9 +2091,21 @@ function updateLiveStatusBanner() {
   }
 }
 
+async function pushAssessment(rec, tahap, preparePrint, base) {
+  const queued = findOutboxEntry(rec.noUjian, tahap);
+  const effBase = queued ? queued.base : base;
+  const res = tahap === 2
+    ? await syncAssessTahap2Record(rec, preparePrint, effBase)
+    : await syncAssessRecord(rec, preparePrint, effBase);
+  if (res && res.ok && queued) removeFromOutbox(queued.id);
+  return res;
+}
+
+const OFFLINE_SAVED_MSG = 'Sinyal putus: nilai disimpan di perangkat ini dan akan dikirim otomatis.';
+
 async function simpanApproval(andPrint = false) {
   if (!activeRecordNo) return;
-  const idx = records.findIndex((r) => r.noUjian === activeRecordNo);
+  let idx = records.findIndex((r) => r.noUjian === activeRecordNo);
   if (idx === -1) return;
 
   const isT2 = activeFormTahap === 2;
@@ -2033,7 +2152,12 @@ async function simpanApproval(andPrint = false) {
       waktuApproveTahap2: nowIso
     };
 
-    const pushRes = await syncAssessTahap2Record(updatedT2, andPrint && !isAbsent);
+    const base = getAssessmentBase(records[idx], 2);
+    // Nilai Tahap I peserta ini harus sampai lebih dulu ke server
+    if (isPendingAssessment(updatedT2.noUjian, 1)) await flushOutbox();
+    const pushRes = isPendingAssessment(updatedT2.noUjian, 1)
+      ? { ok: false, offline: true }
+      : await pushAssessment(updatedT2, 2, andPrint && !isAbsent, base);
     if (btnSave) btnSave.disabled = false;
     if (btnPrint) btnPrint.disabled = false;
 
@@ -2044,10 +2168,15 @@ async function simpanApproval(andPrint = false) {
       return;
     }
 
-    if (pushRes.waktuApproveTahap2) updatedT2.waktuApproveTahap2 = pushRes.waktuApproveTahap2;
-    if (pushRes.batasUjianUlangTahap2 != null) updatedT2.batasUjianUlangTahap2 = pushRes.batasUjianUlangTahap2;
-    if (pushRes.statusTahap2) updatedT2.statusTahap2 = pushRes.statusTahap2;
+    if (pushRes.offline && !queueAssessment({ ...updatedT2, ttd1: '', ttd2: '' }, 2, base)) {
+      showToast('GAGAL: sinyal putus dan memori perangkat penuh. Nilai belum tersimpan, jangan tutup halaman ini.');
+      return;
+    }
+    if (pushRes.ok) applyAssessResponse(updatedT2, pushRes, 2);
 
+    // Posisi peserta bisa bergeser bila daftar diperbarui selama menunggu server
+    idx = records.findIndex((r) => r.noUjian === updatedT2.noUjian);
+    if (idx === -1) { records.unshift(updatedT2); idx = 0; }
     records[idx] = updatedT2;
     saveLocal();
     renderAll();
@@ -2057,13 +2186,15 @@ async function simpanApproval(andPrint = false) {
       if (formCard) formCard.style.display = 'none';
       activeRecordNo = null;
       setFloatingLiveBarVisible(false);
-      showToast(`Hasil Tahap II ${updatedT2.noUjian} (${updatedT2.statusTahap2}) tersimpan & terkunci!`);
+      showToast(pushRes.offline ? OFFLINE_SAVED_MSG : `Hasil Tahap II ${updatedT2.noUjian} (${updatedT2.statusTahap2}) tersimpan & terkunci!`);
       openLockedResultPopup(updatedT2, true, 2);
       return;
     }
 
     showToast(
-      pushRes && pushRes.printInfo
+      pushRes.offline
+        ? OFFLINE_SAVED_MSG
+        : pushRes.printInfo
         ? `Hasil Tahap II ${updatedT2.noUjian} (${updatedT2.statusTahap2}) tersimpan & siap dicetak di ${pushRes.printInfo.sheetName}!`
         : `Hasil Tahap II ${updatedT2.noUjian} (${updatedT2.statusTahap2}) telah di-approve & disimpan!`
     );
@@ -2090,7 +2221,8 @@ async function simpanApproval(andPrint = false) {
     statusTahap2: status === 'LULUS' ? (records[idx].statusTahap2 || 'MENUNGGU') : (records[idx].statusTahap2 || '')
   };
 
-  const pushRes = await syncAssessRecord(updated, andPrint && !isAbsent);
+  const base = getAssessmentBase(records[idx], 1);
+  const pushRes = await pushAssessment(updated, 1, andPrint && !isAbsent, base);
 
   if (btnSave) btnSave.disabled = false;
   if (btnPrint) btnPrint.disabled = false;
@@ -2102,12 +2234,15 @@ async function simpanApproval(andPrint = false) {
     return;
   }
 
-  if (pushRes.waktuApprove) updated.waktuApprove = pushRes.waktuApprove;
-  if (pushRes.batasUjianUlang != null) updated.batasUjianUlang = pushRes.batasUjianUlang;
-  if (pushRes.kodeVerifikasi) updated.kodeVerifikasi = pushRes.kodeVerifikasi;
-  if (pushRes.status) updated.status = pushRes.status;
-  if (pushRes.statusTahap2 != null) updated.statusTahap2 = pushRes.statusTahap2;
+  if (pushRes.offline && !queueAssessment({ ...updated, ttd1: '', ttd2: '' }, 1, base)) {
+    showToast('GAGAL: sinyal putus dan memori perangkat penuh. Nilai belum tersimpan, jangan tutup halaman ini.');
+    return;
+  }
+  if (pushRes.ok) applyAssessResponse(updated, pushRes, 1);
 
+  // Posisi peserta bisa bergeser bila daftar diperbarui selama menunggu server
+  idx = records.findIndex((r) => r.noUjian === updated.noUjian);
+  if (idx === -1) { records.unshift(updated); idx = 0; }
   records[idx] = updated;
   if (updated.kategori === 'R2') {
     settings.pengujiR2Default = updated.penguji1Nama;
@@ -2125,13 +2260,15 @@ async function simpanApproval(andPrint = false) {
     if (formCard) formCard.style.display = 'none';
     activeRecordNo = null;
     setFloatingLiveBarVisible(false);
-    showToast(`Hasil ${updated.noUjian} (${updated.status}) telah di-approve, disimpan, & terkunci!`);
+    showToast(pushRes.offline ? OFFLINE_SAVED_MSG : `Hasil ${updated.noUjian} (${updated.status}) telah di-approve, disimpan, & terkunci!`);
     openLockedResultPopup(updated, true, 1);
     return;
   }
 
   showToast(
-    pushRes && pushRes.printInfo
+    pushRes.offline
+      ? OFFLINE_SAVED_MSG
+      : pushRes.printInfo
       ? `Hasil ${updated.noUjian} (${updated.status}) tersimpan & siap dicetak di sheet ${pushRes.printInfo.sheetName}!`
       : `Hasil ${updated.noUjian} (${updated.status}) telah di-approve & disimpan!`
   );
@@ -2142,156 +2279,6 @@ async function simpanApproval(andPrint = false) {
 }
 
 // -------------------- CETAK & PRATINJAU KERTAS A5 (TAHAP I R2/R4 & TAHAP II RUAS JALAN) --------------------
-function buildA5SheetHtml(rec, tahap = 1) {
-  const isT2 = Number(tahap) === 2;
-  const info = getGolonganInfo(rec.golongan);
-  const isR2 = rec.kategori === 'R2';
-  const cekUrl = buildCekUrl(rec.noUjian);
-  const effStatus = isT2 ? getTahap2Status(rec) : rec.status;
-  const isLulus = effStatus === 'LULUS';
-  const errCodes = isT2 ? (rec.kesalahanTahap2 || []) : (rec.kesalahan || []);
-  const codeSet = new Set(errCodes);
-  const kesalahanObjs = errCodes.map((k) => findKesalahanByKode(k)).filter(Boolean);
-  const approveIso = isT2 ? (rec.waktuApproveTahap2 || rec.waktuApprove || rec.waktuDaftar) : (rec.waktuApprove || rec.waktuDaftar);
-  const batasUlang = !isLulus
-    ? (isT2
-        ? (rec.batasUjianUlangTahap2 || hitungBatasUjianUlang(approveIso))
-        : (rec.batasUjianUlang || hitungBatasUjianUlang(approveIso)))
-    : null;
-
-  const hasAny = (arr) => arr.some((c) => codeSet.has(c));
-  const materiChecks = isT2
-    ? (RUBRIK_KESALAHAN.RUAS_JALAN[0]?.items || []).map((it) => ({
-        nama: it.teks,
-        fail: codeSet.has(it.kode)
-      }))
-    : isR2
-    ? [
-        { nama: 'Uji Pengereman / Keseimbangan (30 km/jam, Kaki Kiri & Tengok Kanan Belakang)', fail: hasAny(['R2-01', 'R2-02', 'R2-03', 'R2-04', 'RD-01', 'RD-02']) },
-        { nama: 'Uji U-Turn Menghindari Hambatan (Kaki Tetap di Footstep)', fail: hasAny(['R2-05', 'R2-06', 'RD-03']) },
-        { nama: 'Uji Tikungan Kombinasi / Lintasan Huruf S', fail: hasAny(['R2-07', 'R2-08']) },
-        { nama: 'Uji Rem Menghindar (Sesuai Isyarat Arah & Konfirmasi Keselamatan)', fail: hasAny(['R2-09', 'R2-10', 'R2-11', 'RD-04']) }
-      ]
-    : [
-        { nama: 'Keselamatan Wajib (Sabuk Keselamatan / Seatbelt)', fail: hasAny(['R4-01', 'RDI-01']) },
-        { nama: 'Uji Maju & Mundur Jalur Sempit (Mundur Wajib Lewat Kaca Spion)', fail: hasAny(['R4-02', 'R4-03', 'R4-04', 'RDI-02', 'RDI-03']) },
-        { nama: 'Uji Slalom / Zig-Zag Maju & Mundur', fail: hasAny(['R4-05', 'R4-06']) },
-        { nama: 'Uji Parkir Seri & Parkir Paralel', fail: hasAny(['R4-07', 'R4-08', 'R4-09', 'RDI-04']) },
-        { nama: 'Uji Berhenti di Tanjakan & Turunan 15° (Tanpa Mundur / Mati Mesin)', fail: hasAny(['R4-10', 'R4-11', 'R4-12', 'R4-13', 'RDI-05', 'RDI-06']) }
-      ];
-
-  const materiRows = materiChecks
-    .map(
-      (m, i) => `
-      <tr>
-        <td class="col-no">${i + 1}</td>
-        <td>${escapeHtml(m.nama)}</td>
-        <td class="col-status" style="color:${m.fail ? '#991b1b' : '#15803d'};">${m.fail ? 'TIDAK LULUS' : 'LULUS'}</td>
-      </tr>`
-    )
-    .join('');
-
-  const detailErrors = isLulus
-    ? `<div class="a5-note" style="font-style:italic; text-align:center;">Nihil — Peserta tidak melakukan kesalahan pada seluruh materi ${isT2 ? 'Ujian Praktik Tahap II (Ruas Jalan Tertentu)' : `ujian praktik Tahap I ${isR2 ? 'R2' : 'R4'}`}.</div>`
-    : `<table class="a5-table">
-        <thead>
-          <tr>
-            <th class="col-kode">Kode</th>
-            <th>Rincian Kesalahan yang Dilanggar</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${kesalahanObjs
-            .map(
-              (k) => `<tr><td class="col-kode">${escapeHtml(k.kode)}</td><td>${escapeHtml(k.teks)}</td></tr>`
-            )
-            .join('')}
-        </tbody>
-      </table>`;
-
-  const tindakLanjut = isT2
-    ? (isLulus
-        ? `<strong>Keterangan:</strong> Peserta dinyatakan <strong>LULUS Uji Praktik Tahap I &amp; Tahap II (Ruas Jalan Tertentu)</strong> ${escapeHtml(info.nama)} (${isR2 ? 'R2' : 'R4'}) dan berhak melanjutkan ke loket Pencetakan &amp; Penyerahan SIM sesuai Perpol No. 5/2021 jo. Perpol No. 2/2023.`
-        : `<strong>Kesempatan Ujian Ulang Tahap II:</strong> Sesuai Pasal 19 ayat (4) Perpol No. 5/2021 &amp; Kep/105/VIII/2023 Huruf M, peserta diberi kesempatan ujian ulang maks. <strong>2 (dua) kali</strong> dalam <strong>14 hari kerja</strong> (batas s.d. <strong>${escapeHtml(formatDateID(batasUlang))}</strong>).`)
-    : (isLulus
-        ? `<strong>Keterangan:</strong> Peserta dinyatakan <strong>LULUS Uji Praktik Tahap I (Lapangan)</strong> ${escapeHtml(info.nama)} (${isR2 ? 'R2' : 'R4'}) dan berhak mengikuti <strong>Ujian Praktik Tahap II (Ruas Jalan Tertentu)</strong> sesuai Kep/105/VIII/2023.`
-        : `<strong>Kesempatan Ujian Ulang:</strong> Sesuai Pasal 19 ayat (4) Perpol No. 5/2021 &amp; Kep/105/VIII/2023 Huruf M, peserta diberi kesempatan ujian ulang maks. <strong>2 (dua) kali</strong> dalam <strong>14 hari kerja</strong> (batas s.d. <strong>${escapeHtml(formatDateID(batasUlang))}</strong>).`);
-
-  const reprintFootnote = isPreviousDayRecord({ waktuApprove: approveIso })
-    ? `<div style="margin-top:1.5mm; font-size:7.2pt; color:#333;"><em>* Dicetak ulang pada ${escapeHtml(formatDateTimeID(new Date().toISOString()))} sesuai arsip hasil uji praktik sah tanggal ${escapeHtml(formatDateID(approveIso))}.</em></div>`
-    : '';
-
-  const noteText = isT2 ? rec.catatanTahap2 : rec.catatan;
-  const sigName = isT2
-    ? (rec.pengujiTahap2Nama || rec.penguji1Nama || (isR2 ? settings.pengujiR2Default : settings.pengujiR4Default))
-    : (rec.penguji1Nama || (isR2 ? settings.pengujiR2Default : settings.pengujiR4Default));
-  const sigNrp = isT2 ? (rec.pengujiTahap2Nrp || '') : (rec.penguji1Nrp || '');
-
-  return `
-    <div class="a5-sheet">
-      <div>
-        <div class="a5-kop">
-          ${settings.kopBaris1 ? `<div class="kop-line1">${escapeHtml(settings.kopBaris1)}</div>` : ''}
-          <div class="kop-line2">${escapeHtml(settings.namaSatpas)}</div>
-          <div class="kop-line3">${escapeHtml(settings.alamatSatpas)}</div>
-        </div>
-
-        <div class="a5-title">
-          <h2>${escapeHtml(settings.judulA5 || DEFAULT_SETTINGS.judulA5)} — ${isT2 ? 'TAHAP II (RUAS JALAN TERTENTU)' : (isR2 ? 'TAHAP I RODA 2 (R2)' : 'TAHAP I RODA 4 (R4)')}</h2>
-          <small>Dasar: Perpol No. 5/2021 jo. Perpol No. 2/2023 &amp; Kep Kakorlantas Polri No. Kep/105/VIII/2023${isT2 ? ' Huruf K &amp; L' : ''}</small>
-        </div>
-
-        <div class="a5-meta-grid">
-          <div class="a5-meta-item"><span class="a5-meta-lbl">No. Ujian</span><span class="a5-meta-val">: ${escapeHtml(rec.noUjian)}</span></div>
-          <div class="a5-meta-item"><span class="a5-meta-lbl">Golongan SIM</span><span class="a5-meta-val">: ${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</span></div>
-          <div class="a5-meta-item"><span class="a5-meta-lbl">Nama Pemohon</span><span class="a5-meta-val">: ${escapeHtml(rec.nama)}</span></div>
-          <div class="a5-meta-item"><span class="a5-meta-lbl">${isT2 ? 'Hasil Tahap I' : 'Tahap Ujian'}</span><span class="a5-meta-val">: ${escapeHtml(isT2 ? rec.status : rec.permohonan)}</span></div>
-          <div class="a5-meta-item"><span class="a5-meta-lbl">Tanggal / Jam</span><span class="a5-meta-val">: ${formatDateTimeID(approveIso)}</span></div>
-          <div class="a5-meta-item"><span class="a5-meta-lbl">Kode Verifikasi</span><span class="a5-meta-val">: ${escapeHtml(rec.kodeVerifikasi || '-')}</span></div>
-        </div>
-
-        <div class="a5-status-box ${isLulus ? 'lulus' : 'tidak'}">
-          ${isT2 ? `HASIL UJIAN PRAKTIK TAHAP II (RUAS JALAN): ${escapeHtml(effStatus)}` : `HASIL UJIAN PRAKTIK ${isR2 ? 'R2' : 'R4'}: ${escapeHtml(effStatus)}`}
-        </div>
-
-        <table class="a5-table">
-          <thead>
-            <tr>
-              <th class="col-no">No</th>
-              <th>${isT2 ? 'Materi Uji Tahap II — Ruas Jalan Tertentu (11 Indikator)' : (isR2 ? 'Materi Uji Sirkuit Roda 2 (R2)' : 'Materi Uji Lapangan Roda 4 (R4)')}</th>
-              <th class="col-status">Status</th>
-            </tr>
-          </thead>
-          <tbody>${materiRows}</tbody>
-        </table>
-
-        ${detailErrors}
-
-        ${noteText ? `<div class="a5-note"><strong>Catatan Penguji:</strong> ${escapeHtml(noteText)}</div>` : ''}
-
-        <div class="a5-note" style="background:#f9fafb;">
-          ${tindakLanjut}
-          ${reprintFootnote}
-        </div>
-      </div>
-
-      <div class="a5-footer-grid">
-        <div class="a5-sig-col" style="flex:1.4;">
-          <div>Disetujui / Penguji ${isT2 ? 'Tahap II' : (isR2 ? 'R2' : 'R4')},</div>
-          ${rec.ttd1 && !isT2 ? `<img class="a5-sig-img" src="${rec.ttd1}" alt="TTD Penguji" />` : '<div class="a5-sig-space"></div>'}
-          <div style="font-weight:700; text-decoration:underline;">${escapeHtml(sigName)}</div>
-          <div>${sigNrp ? 'NRP ' + escapeHtml(sigNrp) : ''}</div>
-        </div>
-
-        <div class="a5-qr-col">
-          ${generateQRSvg(cekUrl, 96)}
-          <div><strong>QR Cek Hasil</strong><br/>${escapeHtml(rec.noUjian)}</div>
-        </div>
-      </div>
-    </div>
-  `;
-}
-
 async function cetakA5(noUjian, preloadedPrintInfo = null, tahap = 1) {
   if (isExaminerOnlyMode()) return;
   const rec = findRecordByNo(noUjian);
@@ -2414,42 +2401,34 @@ function renderTvBoard() {
 }
 
 // -------------------- TAB 5: REKAP & EXPORT --------------------
-function getBatchPrintRecords() {
-  const tglMode = document.getElementById('batchTanggal')?.value || 'TODAY';
-  const katMode = document.getElementById('batchKategori')?.value || 'ALL';
-  const stMode = document.getElementById('batchStatus')?.value || 'ASSESSED';
-  const todayStr = new Date().toLocaleDateString('en-CA');
-
-  return records.filter((r) => {
-    if (r.status === 'MENUNGGU' || r.status === 'TIDAK HADIR') return false;
-    if (katMode !== 'ALL' && r.kategori !== katMode) return false;
-    if (stMode === 'LULUS' && r.status !== 'LULUS') return false;
-    if (stMode === 'TIDAK LULUS' && r.status !== 'TIDAK LULUS') return false;
-    if (tglMode === 'TODAY') {
-      const refIso = r.waktuApprove || r.waktuDaftar;
-      const recDate = refIso ? new Date(refIso).toLocaleDateString('en-CA') : '';
-      if (recDate !== todayStr) return false;
-    }
-    return true;
+function getBatchPrintJobs() {
+  const val = (id, def) => document.getElementById(id)?.value || def;
+  const kategori = val('batchKategori', 'ALL');
+  const status = val('batchStatus', 'ASSESSED');
+  return getA5PrintJobs(records, {
+    tahap: val('batchTahap', '1'),
+    kategori: kategori === 'ALL' ? '' : kategori,
+    status: status === 'ASSESSED' ? '' : status,
+    tanggal: val('batchTanggal', 'TODAY') === 'TODAY' ? getWibDateKeyFromIso() : ''
   });
 }
 
 function updateBatchCountBadge() {
   const badge = document.getElementById('batchCountBadge');
   if (!badge) return;
-  const list = getBatchPrintRecords();
+  const list = getBatchPrintJobs();
   badge.textContent = `${list.length} lembar A5 siap cetak`;
 }
 
 function cetakMassalA5() {
-  const list = getBatchPrintRecords();
+  const list = getBatchPrintJobs();
   if (list.length === 0) {
     showToast('Tidak ada peserta yang cocok dengan filter Cetak Massal A5.');
     return;
   }
-  const allSheetsHtml = list.map((rec) => buildA5SheetHtml(rec)).join('');
+  const allSheetsHtml = list.map((j) => buildA5SheetHtml(j.rec, j.tahap)).join('');
   document.getElementById('printArea').innerHTML = allSheetsHtml;
-  showToast(`Menyiapkan ${list.length} halaman A5 (1 peserta per lembar)...`);
+  showToast(`Menyiapkan ${list.length} halaman A5 (1 hasil per lembar)...`);
   setTimeout(() => window.print(), 150);
 }
 
@@ -2717,6 +2696,14 @@ document.addEventListener('click', (e) => {
   } else if (action === 'cetak-a5') {
     const tahap = Number(btn.dataset.tahap) === 2 ? 2 : 1;
     cetakA5(no, null, tahap);
+  } else if (action === 'outbox-send') {
+    if (!authToken) document.getElementById('pengujiPopup')?.classList.add('open');
+    else flushOutbox();
+  } else if (action === 'outbox-discard') {
+    if (confirm('Hapus nilai ini dari antrean? Nilai yang tercatat di Google Sheets akan dipakai.')) {
+      removeFromOutbox(no);
+      syncPullAll(true);
+    }
   } else if (action === 'share-wa') {
     shareWhatsApp(no);
   } else if (action === 'open-login-popup') {
@@ -2730,6 +2717,17 @@ document.addEventListener('click', (e) => {
     }
   }
 });
+
+/** True bila muat ulang akan menghapus sesuatu yang sedang diisi atau dibaca pengguna. */
+function hasUnsavedInput() {
+  if (activeRecordNo) return true;
+  const val = (id) => (document.getElementById(id)?.value || '').trim();
+  if (val('regNama') || val('regHp') || val('pinInput') || val('popupPinInput') || val('setPin')) return true;
+  if (activeMode === 'pemohon' && (val('regNoUjian') || val('cekNoInput'))) return true;
+  if (document.getElementById('regSuccessBox')?.style.display === 'block') return true;
+  if (document.getElementById('a5Modal')?.classList.contains('open')) return true;
+  return Boolean(document.activeElement?.closest?.('#formSettings'));
+}
 
 // -------------------- INIT --------------------
 document.addEventListener('DOMContentLoaded', () => {
@@ -2915,8 +2913,11 @@ document.addEventListener('DOMContentLoaded', () => {
     purgeExpiredDailyRecords(true);
   }, 30000);
 
+  window.addEventListener('online', flushOutbox);
+
   setInterval(() => {
     if (!pengujiUnlocked || !authToken) return;
+    if (loadOutbox().length) flushOutbox();
     const tvActive = document.getElementById('tab-monitor')?.classList.contains('active');
     const pengujiActive = document.getElementById('tab-penguji')?.classList.contains('active') && !activeRecordNo;
     if ((tvActive || pengujiActive) && settings.gasUrl) syncPullAll(true);
@@ -2992,7 +2993,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Batch A5 print controls
-  ['batchTanggal', 'batchKategori', 'batchStatus'].forEach((id) => {
+  ['batchTahap', 'batchTanggal', 'batchKategori', 'batchStatus'].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', updateBatchCountBadge);
   });
   document.getElementById('btnCetakMassalA5')?.addEventListener('click', cetakMassalA5);
@@ -3033,13 +3034,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // PWA Service Worker (scope terisolasi per aplikasi: root / r2 / r4)
   if ('serviceWorker' in navigator) {
-    let swRefreshing = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (swRefreshing) return;
-      swRefreshing = true;
+    // Kunjungan pertama (belum ada controller) bukan pembaruan, jadi tidak perlu muat ulang.
+    // Untuk pembaruan versi, tunggu sampai tidak ada isian yang bisa hilang.
+    let hadController = Boolean(navigator.serviceWorker.controller);
+    let reloadTimer = null;
+    const reloadWhenIdle = () => {
+      if (hasUnsavedInput()) return;
+      clearInterval(reloadTimer);
       window.location.reload();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) {
+        hadController = true;
+        return;
+      }
+      if (reloadTimer) return;
+      reloadTimer = setInterval(reloadWhenIdle, 5000);
+      reloadWhenIdle();
     });
-    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=35';
+    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=36';
     navigator.serviceWorker.register(swUrl).catch(() => {});
   }
 
@@ -3061,9 +3074,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   applyModeAndPopups();
   renderAll();
+  renderOutboxBanner();
   if (settings.gasUrl) {
     if (authToken) {
       syncPullAll(true);
+      flushOutbox();
     } else if (!isExaminerOnlyMode()) {
       fetchPublicConfig();
     }

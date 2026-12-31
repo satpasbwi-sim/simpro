@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=35" />
+  <link rel="stylesheet" href="./styles.css?v=36" />
   <style>
     .batch-bar {
       background: linear-gradient(135deg, #081d38, #134074);
@@ -76,6 +76,14 @@
     <div class="card" style="margin-bottom:0;">
       <div class="grid-4">
         <div class="form-group" style="margin:0;">
+          <label for="fTahap">Tahap Ujian</label>
+          <select id="fTahap">
+            <option value="1">Tahap I (Lapangan)</option>
+            <option value="2">Tahap II (Ruas Jalan)</option>
+            <option value="SEMUA">Tahap I &amp; II</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin:0;">
           <label for="fTgl">Tanggal Ujian</label>
           <select id="fTgl">
             <option value="HARI INI">Hari Ini</option>
@@ -139,13 +147,14 @@
   <!-- Area Cetak A5 Multi-Halaman -->
   <section id="printArea" aria-label="Area Cetak Massal A5"></section>
 
-  <script src="./qr.js?v=35"></script>
-  <script src="./rubrik.js?v=35"></script>
+  <script src="./qr.js?v=36"></script>
+  <script src="./rubrik.js?v=36"></script>
+  <script src="./a5.js?v=36"></script>
   <script>
     const GAS_URL = 'https://script.google.com/macros/s/AKfycbx1VIrTmG13f1SU8WO-uI4Dk5sPZ1xj6YdYzRE_aCsD3gilm4JrumzeIPuxY4mtyysWVA/exec';
     const AUTH_TOKEN_KEY = 'simpro_session_token_v2';
     let allRecords = [];
-    let activeSettings = {
+    let settings = {
       kopBaris1: '',
       namaSatpas: 'Satpas Polresta Banyuwangi - Pokja Praktik SIM',
       alamatSatpas: 'Jl. Brawijaya No. 21 Banyuwangi • SIMPRO (Sistem Penilaian Praktik SIM Online)',
@@ -153,39 +162,6 @@
       pengujiR2Default: 'AIPTU BAKHRUL ILMI, S.H.',
       pengujiR4Default: 'AIPDA SRI HADI UTOMO, S.H.'
     };
-
-    function esc(s) {
-      return String(s ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-    }
-
-    function fmtDateTime(iso) {
-      if (!iso) return '-';
-      return new Date(iso).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    }
-
-    function getWibDateKey(iso) {
-      const d = iso ? new Date(iso) : new Date();
-      if (isNaN(d.getTime())) return '';
-      const wib = new Date(d.getTime() + 7 * 60 * 60 * 1000);
-      return `${wib.getUTCFullYear()}-${String(wib.getUTCMonth() + 1).padStart(2, '0')}-${String(wib.getUTCDate()).padStart(2, '0')}`;
-    }
-
-    function isPrevDay(rec) {
-      const ref = rec && (rec.waktuApprove || rec.waktuDaftar);
-      if (!ref) return false;
-      const recKey = getWibDateKey(ref);
-      const todayKey = getWibDateKey(new Date().toISOString());
-      return Boolean(recKey && todayKey && recKey < todayKey);
-    }
-
-    function fmtDate(d) {
-      return (typeof d === 'string' ? new Date(d) : d).toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
-    }
 
     function getSavedToken() {
       try { return localStorage.getItem(AUTH_TOKEN_KEY) || ''; } catch (e) { return ''; }
@@ -220,122 +196,21 @@
       document.getElementById('btnBatchLock').style.display = 'inline-flex';
     }
 
-    function buildSheetHtml(rec) {
-      const info = getGolonganInfo(rec.golongan);
-      const isR2 = rec.kategori === 'R2';
-      const isLulus = rec.status === 'LULUS';
-      const cekUrl = 'https://satpasbwi-sim.github.io/simpro/index.html?mode=pemohon&cek=' + encodeURIComponent(rec.noUjian);
-      const codeSet = new Set(rec.kesalahan || []);
-      const kesalahanObjs = (rec.kesalahan || []).map((k) => findKesalahanByKode(k)).filter(Boolean);
-      const batasUlang = !isLulus
-        ? (rec.batasUjianUlang || hitungBatasUjianUlang(rec.waktuApprove || rec.waktuDaftar))
-        : null;
-      const hasAny = (arr) => arr.some((c) => codeSet.has(c));
-
-      const materiChecks = isR2
-        ? [
-            { nama: 'Uji Pengereman / Keseimbangan (30 km/jam, Kaki Kiri & Tengok Kanan Belakang)', fail: hasAny(['R2-01', 'R2-02', 'R2-03', 'R2-04', 'RD-01', 'RD-02']) },
-            { nama: 'Uji U-Turn Menghindari Hambatan (Kaki Tetap di Footstep)', fail: hasAny(['R2-05', 'R2-06', 'RD-03']) },
-            { nama: 'Uji Tikungan Kombinasi / Lintasan Huruf S', fail: hasAny(['R2-07', 'R2-08']) },
-            { nama: 'Uji Rem Menghindar (Sesuai Isyarat Arah & Konfirmasi Keselamatan)', fail: hasAny(['R2-09', 'R2-10', 'R2-11', 'RD-04']) }
-          ]
-        : [
-            { nama: 'Keselamatan Wajib (Sabuk Keselamatan / Seatbelt)', fail: hasAny(['R4-01', 'RDI-01']) },
-            { nama: 'Uji Maju & Mundur Jalur Sempit (Mundur Wajib Lewat Kaca Spion)', fail: hasAny(['R4-02', 'R4-03', 'R4-04', 'RDI-02', 'RDI-03']) },
-            { nama: 'Uji Slalom / Zig-Zag Maju & Mundur', fail: hasAny(['R4-05', 'R4-06']) },
-            { nama: 'Uji Parkir Seri & Parkir Paralel', fail: hasAny(['R4-07', 'R4-08', 'R4-09', 'RDI-04']) },
-            { nama: 'Uji Berhenti di Tanjakan & Turunan 15° (Tanpa Mundur / Mati Mesin)', fail: hasAny(['R4-10', 'R4-11', 'R4-12', 'R4-13', 'RDI-05', 'RDI-06']) }
-          ];
-
-      const materiRows = materiChecks.map((m, i) => `
-        <tr>
-          <td class="col-no">${i + 1}</td>
-          <td>${esc(m.nama)}</td>
-          <td class="col-status" style="color:${m.fail ? '#991b1b' : '#15803d'};">${m.fail ? 'TIDAK LULUS' : 'LULUS'}</td>
-        </tr>`).join('');
-
-      const detailErrors = isLulus
-        ? `<div class="a5-note" style="font-style:italic; text-align:center;">Nihil — Peserta tidak melakukan kesalahan pada seluruh materi ujian praktik ${isR2 ? 'R2' : 'R4'}.</div>`
-        : `<table class="a5-table">
-            <thead><tr><th class="col-kode">Kode</th><th>Rincian Kesalahan yang Dilanggar</th></tr></thead>
-            <tbody>${kesalahanObjs.map((k) => `<tr><td class="col-kode">${esc(k.kode)}</td><td>${esc(k.teks)}</td></tr>`).join('')}</tbody>
-          </table>`;
-
-      const tindak = isLulus
-        ? `<strong>Keterangan:</strong> Peserta dinyatakan <strong>LULUS</strong> Uji Praktik ${esc(info.nama)} (${isR2 ? 'R2' : 'R4'}) dan berhak melanjutkan ke tahapan penerbitan/pencetakan SIM di ${esc(activeSettings.namaSatpas)}.`
-        : `<strong>Kesempatan Ujian Ulang:</strong> Sesuai Pasal 19 ayat (4) Perpol No. 5/2021 &amp; Kep/105/VIII/2023 Huruf M, peserta diberi kesempatan ujian ulang maks. <strong>2 (dua) kali</strong> dalam <strong>14 hari kerja</strong> (batas s.d. <strong>${esc(fmtDate(batasUlang))}</strong>).`;
-
-      const reprintNote = isPrevDay(rec)
-        ? `<div style="margin-top:1.5mm; font-size:7.2pt; color:#333;"><em>* Dicetak ulang pada ${esc(fmtDateTime(new Date().toISOString()))} sesuai arsip hasil uji praktik sah tanggal ${esc(fmtDate(rec.waktuApprove || rec.waktuDaftar))}.</em></div>`
-        : '';
-
-      const defPenguji = isR2 ? activeSettings.pengujiR2Default : activeSettings.pengujiR4Default;
-
-      return `
-        <div class="a5-sheet">
-          <div>
-            <div class="a5-kop">
-              ${activeSettings.kopBaris1 ? `<div class="kop-line1">${esc(activeSettings.kopBaris1)}</div>` : ''}
-              <div class="kop-line2">${esc(activeSettings.namaSatpas)}</div>
-              <div class="kop-line3">${esc(activeSettings.alamatSatpas)}</div>
-            </div>
-            <div class="a5-title">
-              <h2>${esc(activeSettings.judulA5)} — ${isR2 ? 'RODA 2 (R2)' : 'RODA 4 (R4)'}</h2>
-              <small>Dasar: Perpol No. 5/2021 jo. Perpol No. 2/2023 &amp; Kep Kakorlantas Polri No. Kep/105/VIII/2023</small>
-            </div>
-            <div class="a5-meta-grid">
-              <div class="a5-meta-item"><span class="a5-meta-lbl">No. Ujian</span><span class="a5-meta-val">: ${esc(rec.noUjian)}</span></div>
-              <div class="a5-meta-item"><span class="a5-meta-lbl">Golongan SIM</span><span class="a5-meta-val">: ${esc(info.nama)} (${esc(rec.kategori)})</span></div>
-              <div class="a5-meta-item"><span class="a5-meta-lbl">Nama Pemohon</span><span class="a5-meta-val">: ${esc(rec.nama)}</span></div>
-              <div class="a5-meta-item"><span class="a5-meta-lbl">Tahap Ujian</span><span class="a5-meta-val">: ${esc(rec.permohonan)}</span></div>
-              <div class="a5-meta-item"><span class="a5-meta-lbl">Tanggal / Jam</span><span class="a5-meta-val">: ${fmtDateTime(rec.waktuApprove || rec.waktuDaftar)}</span></div>
-              <div class="a5-meta-item"><span class="a5-meta-lbl">Kode Verifikasi</span><span class="a5-meta-val">: ${esc(rec.kodeVerifikasi || '-')}</span></div>
-            </div>
-            <div class="a5-status-box ${isLulus ? 'lulus' : 'tidak'}">HASIL UJIAN PRAKTIK ${isR2 ? 'R2' : 'R4'}: ${esc(rec.status)}</div>
-            <table class="a5-table">
-              <thead><tr><th class="col-no">No</th><th>${isR2 ? 'Materi Uji Sirkuit Roda 2 (R2)' : 'Materi Uji Lapangan Roda 4 (R4)'}</th><th class="col-status">Status</th></tr></thead>
-              <tbody>${materiRows}</tbody>
-            </table>
-            ${detailErrors}
-            ${rec.catatan ? `<div class="a5-note"><strong>Catatan Penguji:</strong> ${esc(rec.catatan)}</div>` : ''}
-            <div class="a5-note" style="background:#f9fafb;">${tindak}${reprintNote}</div>
-          </div>
-          <div class="a5-footer-grid">
-            <div class="a5-sig-col" style="flex:1.4;">
-              <div>Disetujui / Penguji ${isR2 ? 'R2' : 'R4'},</div>
-              <div class="a5-sig-space"></div>
-              <div style="font-weight:700; text-decoration:underline;">${esc(rec.penguji1Nama || defPenguji)}</div>
-              <div>${rec.penguji1Nrp ? 'NRP ' + esc(rec.penguji1Nrp) : ''}</div>
-            </div>
-            <div class="a5-qr-col">
-              ${generateQRSvg(cekUrl, 96)}
-              <div><strong>QR Cek Hasil</strong><br/>${esc(rec.noUjian)}</div>
-            </div>
-          </div>
-        </div>`;
-    }
-
     function renderFiltered() {
       const tgl = document.getElementById('fTgl').value;
       const kat = document.getElementById('fKat').value;
       const st = document.getElementById('fStatus').value;
       const cari = (document.getElementById('fCari')?.value || '').trim().toUpperCase();
-      const todayWib = getWibDateKey(new Date().toISOString());
-
-      const list = allRecords.filter((r) => {
-        if (r.status === 'MENUNGGU' || r.status === 'TIDAK HADIR') return false;
-        if (kat !== 'SEMUA' && r.kategori !== kat) return false;
-        if (st !== 'SEMUA' && r.status !== st) return false;
-        if (cari) {
-          const matchNo = String(r.noUjian || '').toUpperCase().includes(cari);
-          const matchNama = String(r.nama || '').toUpperCase().includes(cari);
-          if (!matchNo && !matchNama) return false;
-        } else if (tgl === 'HARI INI') {
-          const ref = r.waktuApprove || r.waktuDaftar;
-          const d = ref ? getWibDateKey(ref) : '';
-          if (d !== todayWib) return false;
-        }
-        return true;
+      const cocok = allRecords.filter((r) =>
+        !cari ||
+        String(r.noUjian || '').toUpperCase().includes(cari) ||
+        String(r.nama || '').toUpperCase().includes(cari)
+      );
+      const list = getA5PrintJobs(cocok, {
+        tahap: document.getElementById('fTahap').value,
+        kategori: kat === 'SEMUA' ? '' : kat,
+        status: st === 'SEMUA' ? '' : st,
+        tanggal: !cari && tgl === 'HARI INI' ? getWibDateKeyFromIso() : ''
       });
 
       document.getElementById('lblCount').textContent = list.length;
@@ -349,14 +224,14 @@
       }
 
       msg.className = 'alert alert-ok';
-      msg.innerHTML = `Siap dicetak: <strong>${list.length} lembar A5</strong> (1 peserta = 1 halaman A5 penuh). Klik tombol kuning <strong>🖨️ Print Semua Lembar A5</strong> di kanan atas, pilih ukuran kertas <strong>A5</strong>.`;
+      msg.innerHTML = `Siap dicetak: <strong>${list.length} lembar A5</strong> (1 hasil = 1 halaman A5 penuh). Klik tombol kuning <strong>🖨️ Print Semua Lembar A5</strong> di kanan atas, pilih ukuran kertas <strong>A5</strong>.`;
 
-      const sheets = list.map((r) => buildSheetHtml(r));
+      const sheets = list.map((j) => buildA5SheetHtml(j.rec, j.tahap));
       document.getElementById('printArea').innerHTML = sheets.join('');
       document.getElementById('previewList').innerHTML = sheets
         .map((html, idx) => `
           <div style="width:100%; display:flex; flex-direction:column; align-items:center;">
-            <span class="batch-page-label">Halaman ${idx + 1} dari ${list.length} • ${esc(list[idx].noUjian)} — ${esc(list[idx].nama)} (${esc(list[idx].status)})</span>
+            <span class="batch-page-label">Halaman ${idx + 1} dari ${list.length} • ${escapeHtml(list[idx].rec.noUjian)} — ${escapeHtml(list[idx].rec.nama)} (Tahap ${list[idx].tahap === 2 ? 'II' : 'I'}: ${escapeHtml(list[idx].status)})</span>
             <div class="a5-preview-paper">${html}</div>
           </div>`)
         .join('');
@@ -381,7 +256,7 @@
           return;
         }
         if (json && json.ok && Array.isArray(json.records)) {
-          if (json.settings) activeSettings = { ...activeSettings, ...json.settings };
+          if (json.settings) settings = { ...settings, ...json.settings };
           allRecords = json.records;
           renderFiltered();
         } else {
@@ -398,13 +273,15 @@
       const p = new URLSearchParams(window.location.search);
       const pKat = (p.get('kat') || 'SEMUA').toUpperCase();
       const pStatus = (p.get('status') || 'SEMUA').toUpperCase();
+      const pTahap = (p.get('tahap') || '1').toUpperCase();
       const pTgl = (p.get('tgl') || 'SEMUA').toUpperCase();
 
+      if (['1', '2', 'SEMUA'].includes(pTahap)) document.getElementById('fTahap').value = pTahap;
       if (['SEMUA', 'R2', 'R4'].includes(pKat)) document.getElementById('fKat').value = pKat;
       if (['SEMUA', 'LULUS', 'TIDAK LULUS'].includes(pStatus)) document.getElementById('fStatus').value = pStatus;
       if (['HARI INI', 'SEMUA'].includes(pTgl)) document.getElementById('fTgl').value = pTgl;
 
-      ['fTgl', 'fKat', 'fStatus'].forEach((id) => {
+      ['fTahap', 'fTgl', 'fKat', 'fStatus'].forEach((id) => {
         document.getElementById(id).addEventListener('change', renderFiltered);
       });
       document.getElementById('fCari')?.addEventListener('input', renderFiltered);

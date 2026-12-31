@@ -1,13 +1,14 @@
-const CACHE_NAME = 'simpro-satpas-bwi-v35';
+const CACHE_NAME = 'simpro-satpas-bwi-v36';
 const ASSETS = [
   './',
   './index.html',
   './qr-pemohon.html',
   './cetak-massal.html',
-  './styles.css?v=35',
-  './rubrik.js?v=35',
-  './qr.js?v=35',
-  './app.js?v=35',
+  './styles.css?v=36',
+  './rubrik.js?v=36',
+  './qr.js?v=36',
+  './a5.js?v=36',
+  './app.js?v=36',
   './manifest.json',
   './icon-pemohon-192.png',
   './icon-pemohon-512.png',

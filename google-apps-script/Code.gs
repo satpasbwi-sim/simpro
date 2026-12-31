@@ -85,6 +85,8 @@ const HEADERS = [
   'Batas Ujian Ulang Tahap II (14 HK)'
 ];
 
+const CATATAN_T1_PETUGAS = 'Lulus Tahap I diverifikasi petugas';
+
 const NO_UJIAN_REGEX = /^[A-Z0-9][A-Z0-9._-]{0,29}$/;
 
 function getTargetSpreadsheet_() {
@@ -509,6 +511,50 @@ function autoResetPrintSheetsIfNewDay_(ss) {
   }
 }
 
+/** Waktu penilaian dari perangkat (nilai yang tertunda karena sinyal putus), maks. 7 hari ke belakang. */
+function resolveAssessedAtWib_(assessedAt, waktuDaftar) {
+  const now = Date.now();
+  const t = assessedAt ? new Date(assessedAt).getTime() : NaN;
+  const reg = waktuDaftar ? new Date(waktuDaftar).getTime() : NaN;
+  const valid = !isNaN(t) && t < now && t > now - 7 * 24 * 60 * 60 * 1000 && (isNaN(reg) || t >= reg);
+  return formatWibIso_(valid ? new Date(t) : new Date());
+}
+
+/**
+ * Bandingkan kiriman dengan isi sheet: 'SAME' = sudah tersimpan (kiriman ulang),
+ * 'CONFLICT' = sudah dinilai perangkat lain, '' = boleh disimpan.
+ */
+function checkAssessBase_(base, curStatus, curKode, newStatus, newKode) {
+  if (!base) return '';
+  const norm = (s) => String(s || 'MENUNGGU').trim().toUpperCase();
+  const codes = (v) => (Array.isArray(v) ? v : String(v || '').split(','))
+    .map((s) => String(s).trim().toUpperCase()).filter(Boolean).sort().join(',');
+  const unchanged = norm(curStatus) === norm(base.status) && codes(curKode) === codes(base.kesalahan);
+  if (unchanged) return '';
+  return norm(curStatus) === norm(newStatus) && codes(curKode) === codes(newKode) ? 'SAME' : 'CONFLICT';
+}
+
+/**
+ * Pendaftaran Tahap II dengan nomor baru hanya sah bila nomor asalnya (tanpa akhiran
+ * -T2 / -T2U1) benar-benar LULUS Tahap I atas nama dan golongan yang sama.
+ */
+function findPassedTahap1_(values, colMap, targetNo, nama, golongan) {
+  const clean = (s) => String(s || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  let baseNo = targetNo;
+  while (/-T2(U\d+)?$/.test(baseNo)) {
+    baseNo = baseNo.replace(/-T2(U\d+)?$/, '');
+    for (let i = values.length - 1; i >= 1; i--) {
+      const r = values[i];
+      if (clean(r[colMap.noUjian]) !== baseNo) continue;
+      const verified = r[colMap.waktuApprove] || String(r[colMap.catatan] || '').indexOf(CATATAN_T1_PETUGAS) !== -1;
+      if (clean(r[colMap.status]) === 'LULUS' && verified && clean(r[colMap.nama]) === clean(nama) && clean(r[colMap.golongan]) === golongan) {
+        return baseNo;
+      }
+    }
+  }
+  return '';
+}
+
 function rowToRecord_(r, colMap, stripPii) {
   const rawWaktuDaftar = r[colMap.waktuDaftar];
   const rawWaktuApprove = r[colMap.waktuApprove];
@@ -855,6 +901,22 @@ function doPost(e) {
         }
       }
 
+      let catatanTahap2Reg = '';
+      if (isRegTahap2) {
+        const asalNo = findPassedTahap1_(values, colMap, targetNo, nama, golongan);
+        if (asalNo) {
+          catatanTahap2Reg = 'Pendaftaran Ujian Praktik Tahap II. Lulus Tahap I sesuai No. Ujian ' + asalNo;
+        } else if (isValidToken_(String(body.token || '').trim())) {
+          catatanTahap2Reg = 'Pendaftaran Ujian Praktik Tahap II. ' + CATATAN_T1_PETUGAS;
+        } else {
+          return jsonOut_({
+            ok: false,
+            code: 'T1_NOT_VERIFIED',
+            error: 'Kelulusan Tahap I untuk nomor, nama, dan golongan SIM ini tidak ditemukan. Gunakan No. Ujian, nama, dan golongan yang sama seperti saat Tahap I, atau minta petugas mendaftarkan Anda.'
+          });
+        }
+      }
+
       const waktuDaftarWib = formatWibIso_(new Date());
       const newRow = new Array(colMap.totalCols).fill('');
       newRow[colMap.noUjian] = safeTextCell_(targetNo, true);
@@ -868,7 +930,7 @@ function doPost(e) {
       newRow[colMap.jumlahKesalahan] = 0;
       newRow[colMap.kodeKesalahan] = '';
       newRow[colMap.ruasJalan] = 'TIDAK';
-      newRow[colMap.catatan] = isRegTahap2 ? 'Pendaftaran Ujian Praktik Tahap II (Ruas Jalan Tertentu)' : '';
+      newRow[colMap.catatan] = safeTextCell_(catatanTahap2Reg, false);
       newRow[colMap.penguji1Nama] = '';
       newRow[colMap.penguji1Nrp] = '';
       newRow[colMap.penguji2Nama] = '';
@@ -935,7 +997,31 @@ function doPost(e) {
         finalStatus = finalKesalahan.length === 0 ? 'LULUS' : 'TIDAK LULUS';
       }
 
-      const waktuApproveWib = formatWibIso_(new Date());
+      const baseCheck = prevRow
+        ? checkAssessBase_(body.base, prevRow[colMap.status], prevRow[colMap.kodeKesalahan], finalStatus, finalKesalahan)
+        : '';
+      if (baseCheck === 'CONFLICT') {
+        return jsonOut_({
+          ok: false,
+          code: 'ASSESS_CONFLICT',
+          error: 'Peserta ini sudah dinilai ' + prevRow[colMap.status] + ' dari perangkat lain. Nilai di Google Sheets tidak diubah.'
+        });
+      }
+      if (baseCheck === 'SAME') {
+        const saved = rowToRecord_(prevRow, colMap, false);
+        return jsonOut_({
+          ok: true,
+          noUjian: targetNo,
+          status: saved.status,
+          statusTahap2: saved.statusTahap2,
+          waktuApprove: saved.waktuApprove,
+          batasUjianUlang: saved.batasUjianUlang,
+          kodeVerifikasi: saved.kodeVerifikasi,
+          printInfo: body.preparePrint ? populatePrintSheet_(ss, { noUjian: targetNo, kategori: saved.kategori, tahap: 1 }) : null
+        });
+      }
+
+      const waktuApproveWib = resolveAssessedAtWib_(body.assessedAt, prevRow && prevRow[colMap.waktuDaftar]);
       const waktuDaftarWib = prevRow && prevRow[colMap.waktuDaftar]
         ? formatWibIso_(prevRow[colMap.waktuDaftar])
         : formatWibIso_(rec.waktuDaftar || new Date());
@@ -1064,7 +1150,27 @@ function doPost(e) {
         finalStatusT2 = finalKesalahanT2.length === 0 ? 'LULUS' : 'TIDAK LULUS';
       }
 
-      const waktuApproveT2Wib = formatWibIso_(new Date());
+      const baseCheckT2 = checkAssessBase_(body.base, prevRow[colMap.statusTahap2], prevRow[colMap.kodeKesalahanTahap2], finalStatusT2, finalKesalahanT2);
+      if (baseCheckT2 === 'CONFLICT') {
+        return jsonOut_({
+          ok: false,
+          code: 'ASSESS_CONFLICT',
+          error: 'Tahap II peserta ini sudah dinilai ' + prevRow[colMap.statusTahap2] + ' dari perangkat lain. Nilai di Google Sheets tidak diubah.'
+        });
+      }
+      if (baseCheckT2 === 'SAME') {
+        const saved = rowToRecord_(prevRow, colMap, false);
+        return jsonOut_({
+          ok: true,
+          noUjian: targetNo,
+          statusTahap2: saved.statusTahap2,
+          waktuApproveTahap2: saved.waktuApproveTahap2,
+          batasUjianUlangTahap2: saved.batasUjianUlangTahap2,
+          printInfo: body.preparePrint ? populatePrintSheet_(ss, { noUjian: targetNo, kategori: saved.kategori, tahap: 2 }) : null
+        });
+      }
+
+      const waktuApproveT2Wib = resolveAssessedAtWib_(body.assessedAt, prevRow[colMap.waktuApprove] || prevRow[colMap.waktuDaftar]);
       const batasUlangT2 = finalStatusT2 === 'TIDAK LULUS' ? hitung14HariKerja_(ss, waktuApproveT2Wib) : '';
       const pengujiT2Nama = String(rec.pengujiTahap2Nama || '').trim().slice(0, 100);
       const pengujiT2Nrp = String(rec.pengujiTahap2Nrp || '').trim().slice(0, 30);

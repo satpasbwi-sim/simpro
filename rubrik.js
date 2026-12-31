@@ -28,6 +28,7 @@ const RUBRIK_KESALAHAN = {
   R2_UMUM: [
     {
       materi: '1. Uji Pengereman / Keseimbangan',
+      labelA5: 'Uji Pengereman / Keseimbangan (30 km/jam, Kaki Kiri & Tengok Kanan Belakang)',
       acuan: 'Kep/105/VIII/2023 Huruf D.3.a & Huruf J',
       ringkasan: 'Kecepatan min. 30 km/jam, berhenti di garis stop dgn pengereman kombinasi, kaki kiri turun & tengok kanan belakang.',
       items: [
@@ -39,6 +40,7 @@ const RUBRIK_KESALAHAN = {
     },
     {
       materi: '2. Uji U-Turn Menghindari Hambatan',
+      labelA5: 'Uji U-Turn Menghindari Hambatan (Kaki Tetap di Footstep)',
       acuan: 'Kep/105/VIII/2023 Huruf D.3.b & Huruf J',
       ringkasan: 'Memutar balik membentuk huruf U (lebar 2x kendaraan, radius luar 250 cm), kaki tetap pada footstep.',
       items: [
@@ -48,6 +50,7 @@ const RUBRIK_KESALAHAN = {
     },
     {
       materi: '3. Uji Tikungan Kombinasi (Lintasan Huruf S)',
+      labelA5: 'Uji Tikungan Kombinasi / Lintasan Huruf S',
       acuan: 'Kep/105/VIII/2023 Huruf D.3.c & Huruf J',
       ringkasan: 'Rangkaian tikungan kanan & kiri (bentuk S) dengan kecepatan stabil tanpa menyentuh patok.',
       items: [
@@ -57,6 +60,7 @@ const RUBRIK_KESALAHAN = {
     },
     {
       materi: '4. Uji Rem Menghindar',
+      labelA5: 'Uji Rem Menghindar (Sesuai Isyarat Arah & Konfirmasi Keselamatan)',
       acuan: 'Kep/105/VIII/2023 Huruf D.3.d & Huruf J',
       ringkasan: 'Kecepatan stabil 30 km/jam, rem di garis petunjuk, lepas rem hindar kanan/kiri sesuai petunjuk, berhenti di garis stop + tengok kanan belakang.',
       items: [
@@ -67,6 +71,7 @@ const RUBRIK_KESALAHAN = {
     },
     {
       materi: '5. Ketentuan Umum & Penyelesaian Rangkaian R2',
+      labelA5: 'Penyelesaian Seluruh Rangkaian & Keselamatan Berkendara R2',
       acuan: 'Kep/105/VIII/2023 Huruf J.4',
       ringkasan: 'Peserta wajib menyelesaikan seluruh materi uji sesuai ketentuan dan tata cara aman.',
       items: [
@@ -108,6 +113,7 @@ const RUBRIK_KESALAHAN = {
   R4_UMUM: [
     {
       materi: '0. Persiapan & Keselamatan Wajib R4',
+      labelA5: 'Keselamatan Wajib (Sabuk Keselamatan / Seatbelt)',
       acuan: 'Kep/105/VIII/2023 Huruf A.3, B.3, C.3 & G.1',
       ringkasan: 'Wajib mengenakan sabuk keselamatan (seatbelt) sebelum menjalankan kendaraan uji.',
       items: [
@@ -116,6 +122,7 @@ const RUBRIK_KESALAHAN = {
     },
     {
       materi: '1. Uji Maju & Mundur pada Jalur Sempit',
+      labelA5: 'Uji Maju & Mundur Jalur Sempit (Mundur Wajib Lewat Kaca Spion)',
       acuan: 'Kep/105/VIII/2023 Huruf A.3.a / B.3.a / C.3.a & Huruf I',
       ringkasan: 'Lebar jalur = lebar kendaraan + 60 cm, jarak patok 1,5x panjang kendaraan. Saat mundur wajib lewat spion.',
       items: [
@@ -145,6 +152,7 @@ const RUBRIK_KESALAHAN = {
     },
     {
       materi: '4. Uji Berhenti di Tanjakan & Turunan',
+      labelA5: 'Uji Berhenti di Tanjakan & Turunan 15° (Tanpa Mundur / Mati Mesin)',
       acuan: 'Kep/105/VIII/2023 Huruf A.3.d / B.3.d / C.3.d & Huruf I.3',
       ringkasan: 'Kemiringan 15° (tinggi 2,5 m). Berhenti sebelum garis stop (rem kaki + kopling, rem tangan, netral) lalu jalan kembali tanpa mundur/mati mesin.',
       items: [
@@ -155,6 +163,7 @@ const RUBRIK_KESALAHAN = {
     },
     {
       materi: '5. Ketentuan Umum & Penyelesaian Materi R4',
+      labelA5: 'Penyelesaian Seluruh Materi Uji Lapangan R4',
       acuan: 'Kep/105/VIII/2023 Huruf I.4',
       ringkasan: 'Peserta wajib menyelesaikan seluruh materi uji lapangan sesuai ketentuan.',
       items: [

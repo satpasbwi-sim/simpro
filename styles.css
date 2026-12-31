@@ -2861,4 +2861,15 @@ tr:hover td {
     width: 24mm;
     height: 24mm;
   }
+
+  /* Lembar panjang (Tahap II / banyak kesalahan) dirapatkan agar tetap 1 halaman A5 */
+  .a5-compact { padding: 3.5mm 4mm; }
+  .a5-compact .a5-title, .a5-compact .a5-meta-grid { margin-bottom: 1.8mm; }
+  .a5-compact .a5-status-box { font-size: 10pt; letter-spacing: 0.5px; padding: 1.5mm; margin: 1.5mm 0; }
+  .a5-compact .a5-table { font-size: 7.3pt; line-height: 1.2; margin-bottom: 1.8mm; }
+  .a5-compact .a5-table th, .a5-compact .a5-table td { padding: 0.6mm 1.6mm; }
+  .a5-compact .a5-note { font-size: 7.3pt; padding: 1.2mm 1.6mm; margin-bottom: 1.8mm; }
+  .a5-compact .a5-footer-grid { margin-top: 1mm; }
+  .a5-compact .a5-sig-space, .a5-compact .a5-sig-img { height: 11mm; }
+  .a5-compact .a5-qr-col svg { width: 20mm; height: 20mm; }
 }
