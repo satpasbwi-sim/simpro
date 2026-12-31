@@ -1,14 +1,15 @@
-const CACHE_NAME = 'simpro-r4-bwi-v34';
+const CACHE_NAME = 'simpro-r4-bwi-v35';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  '../styles.css?v=34',
-  '../rubrik.js?v=34',
-  '../qr.js?v=34',
-  '../app.js?v=34',
-  '../icon-r4.svg',
-  '../icon.svg'
+  '../styles.css?v=35',
+  '../rubrik.js?v=35',
+  '../qr.js?v=35',
+  '../app.js?v=35',
+  '../icon-r4-192.png',
+  '../icon-r4-512.png',
+  '../icon-r4-maskable-512.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -41,6 +42,7 @@ self.addEventListener('fetch', (event) => {
 
   const isImmutableAsset =
     url.pathname.endsWith('.svg') ||
+    url.pathname.endsWith('.png') ||
     (url.searchParams.has('v') && (url.pathname.endsWith('.css') || url.pathname.endsWith('.js')));
 
   if (isImmutableAsset) {

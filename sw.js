@@ -1,17 +1,20 @@
-const CACHE_NAME = 'simpro-satpas-bwi-v34';
+const CACHE_NAME = 'simpro-satpas-bwi-v35';
 const ASSETS = [
   './',
   './index.html',
   './qr-pemohon.html',
   './cetak-massal.html',
-  './styles.css?v=34',
-  './rubrik.js?v=34',
-  './qr.js?v=34',
-  './app.js?v=34',
+  './styles.css?v=35',
+  './rubrik.js?v=35',
+  './qr.js?v=35',
+  './app.js?v=35',
   './manifest.json',
-  './icon.svg',
-  './icon-r2.svg',
-  './icon-r4.svg'
+  './icon-pemohon-192.png',
+  './icon-pemohon-512.png',
+  './icon-pemohon-maskable-512.png',
+  './icon-r2-192.png',
+  './icon-r4-192.png',
+  './icon.svg'
 ];
 
 self.addEventListener('install', (event) => {
@@ -49,6 +52,7 @@ self.addEventListener('fetch', (event) => {
 
   const isImmutableAsset =
     url.pathname.endsWith('.svg') ||
+    url.pathname.endsWith('.png') ||
     (url.searchParams.has('v') && (url.pathname.endsWith('.css') || url.pathname.endsWith('.js')));
 
   if (isImmutableAsset) {
