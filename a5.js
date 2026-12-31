@@ -66,7 +66,7 @@ function buildCekUrl(noUjian) {
   if (window.location.origin && window.location.origin !== 'null') {
     const cleanPath = window.location.pathname
       .replace(/[^/]*$/, '')
-      .replace(/\/(r2|r4)\/$/, '/');
+      .replace(/\/(r2|r4|admin)\/$/, '/');
     dir = `${window.location.origin}${cleanPath}`;
   }
   return `${dir}index.html?mode=pemohon&cek=${encodeURIComponent(noUjian)}`;

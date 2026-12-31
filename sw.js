@@ -1,14 +1,14 @@
-const CACHE_NAME = 'simpro-satpas-bwi-v36';
+const CACHE_NAME = 'simpro-satpas-bwi-v37';
 const ASSETS = [
   './',
   './index.html',
   './qr-pemohon.html',
   './cetak-massal.html',
-  './styles.css?v=36',
-  './rubrik.js?v=36',
-  './qr.js?v=36',
-  './a5.js?v=36',
-  './app.js?v=36',
+  './styles.css?v=37',
+  './rubrik.js?v=37',
+  './qr.js?v=37',
+  './a5.js?v=37',
+  './app.js?v=37',
   './manifest.json',
   './icon-pemohon-192.png',
   './icon-pemohon-512.png',
@@ -46,8 +46,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Jangan intersep subpath terisolasi /r2/ dan /r4/ agar SW masing-masing memegang penuh
-  if (url.pathname.includes('/r2/') || url.pathname.includes('/r4/')) {
+  // Jangan intersep subpath terisolasi /r2/, /r4/, dan /admin/ agar SW masing-masing memegang penuh
+  if (url.pathname.includes('/r2/') || url.pathname.includes('/r4/') || url.pathname.includes('/admin/')) {
     return;
   }
 

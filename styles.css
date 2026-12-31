@@ -45,6 +45,12 @@ body.mode-pemohon .card {
   box-shadow: 0 8px 24px rgba(113, 63, 18, 0.1), 0 1px 3px rgba(11, 37, 69, 0.06);
 }
 
+body.mode-admin {
+  --topbar-start: #064e3b;
+  --topbar-end: #047857;
+  --accent-active: #065f46;
+}
+
 body.mode-r2 {
   --topbar-start: #08254d;
   --topbar-end: #155299;

@@ -20,7 +20,10 @@ const SHEET_CETAK_T2_R4 = 'Cetak A5 Tahap II R4';
 const SHEET_LOG = 'Log Perubahan';
 const SHEET_LIBUR = 'Hari Libur';
 
+// PROP_PIN = PIN penguji (nama propertinya warisan versi lama). PIN Admin disimpan terpisah.
+// Lupa PIN Admin? Hapus properti SIMPRO_PIN_KHUSUS_ADMIN di Project Settings Apps Script.
 const PROP_PIN = 'SIMPRO_ADMIN_PIN';
+const PROP_PIN_ADMIN = 'SIMPRO_PIN_KHUSUS_ADMIN';
 const PROP_SETTINGS = 'SIMPRO_SETTINGS_JSON';
 const PROP_TOKENS = 'SIMPRO_TOKENS_JSON';
 const PROP_LOGIN_FAIL = 'SIMPRO_LOGIN_FAIL_JSON';
@@ -211,6 +214,10 @@ function getStoredPin_() {
   return pin;
 }
 
+function getAdminPin_() {
+  return PropertiesService.getScriptProperties().getProperty(PROP_PIN_ADMIN) || '';
+}
+
 function getStoredSettings_() {
   const props = PropertiesService.getScriptProperties();
   try {
@@ -266,7 +273,26 @@ function isValidToken_(token) {
   return !!(entry && entry.expiresAt > Date.now());
 }
 
-function createSessionToken_() {
+/**
+ * Peran pemilik token: 'admin', 'penguji', atau '' bila tidak valid.
+ * Token lama tanpa peran tetap berhak penuh hanya selama PIN Admin belum dibuat.
+ */
+function getTokenRole_(token) {
+  if (!isValidToken_(token)) return '';
+  const role = loadTokens_()[token].role;
+  return role || (getAdminPin_() ? 'penguji' : 'admin');
+}
+
+/** Keadaan PIN untuk peringatan di SIMPRO Admin (tidak pernah memuat PIN-nya). */
+function getPinInfo_() {
+  return { adminPinSet: !!getAdminPin_(), pengujiPinDefault: getStoredPin_() === DEFAULT_PIN };
+}
+
+function adminOnlyError_() {
+  return jsonOut_({ ok: false, code: 'ADMIN_ONLY', error: 'Tindakan ini hanya dapat dilakukan dari SIMPRO Admin dengan PIN Admin.' });
+}
+
+function createSessionToken_(role) {
   const tokens = loadTokens_();
   const token = Utilities.getUuid() + '-' + Utilities.getUuid().slice(0, 12);
   const now = Date.now();
@@ -274,6 +300,7 @@ function createSessionToken_() {
     createdAt: now,
     expiresAt: now + TOKEN_TTL_MS
   };
+  if (role) tokens[token].role = role;
   saveTokens_(tokens);
   return { token: token, expiresAt: now + TOKEN_TTL_MS };
 }
@@ -287,21 +314,24 @@ function revokeToken_(token) {
   }
 }
 
-function revokeOtherTokens_(keepToken) {
+/** Cabut sesi satu peran setelah PIN-nya diganti; sesi Admin yang sedang dipakai dipertahankan. */
+function revokeTokensByRole_(role, keepToken) {
   const tokens = loadTokens_();
   const kept = {};
-  if (keepToken && tokens[keepToken]) {
-    kept[keepToken] = tokens[keepToken];
-  }
+  Object.keys(tokens).forEach((k) => {
+    const r = tokens[k].role || 'penguji';
+    if (k === keepToken) kept[k] = Object.assign({}, tokens[k], { role: 'admin' });
+    else if (r !== role) kept[k] = tokens[k];
+  });
   saveTokens_(kept);
 }
 
-function checkLoginThrottle_() {
+function checkLoginThrottle_(asAdmin) {
   const props = PropertiesService.getScriptProperties();
   const now = Date.now();
   let state = { count: 0, lockedUntil: 0 };
   try {
-    state = JSON.parse(props.getProperty(PROP_LOGIN_FAIL) || '{"count":0,"lockedUntil":0}');
+    state = JSON.parse(props.getProperty(PROP_LOGIN_FAIL + (asAdmin ? '_ADMIN' : '')) || '{"count":0,"lockedUntil":0}');
   } catch (e) {}
   if (state.lockedUntil && now < state.lockedUntil) {
     const mins = Math.ceil((state.lockedUntil - now) / 60000);
@@ -310,12 +340,12 @@ function checkLoginThrottle_() {
   return { blocked: false, state: state };
 }
 
-function recordLoginFailure_() {
+function recordLoginFailure_(asAdmin) {
   const props = PropertiesService.getScriptProperties();
   const now = Date.now();
   let state = { count: 0, lockedUntil: 0 };
   try {
-    state = JSON.parse(props.getProperty(PROP_LOGIN_FAIL) || '{"count":0,"lockedUntil":0}');
+    state = JSON.parse(props.getProperty(PROP_LOGIN_FAIL + (asAdmin ? '_ADMIN' : '')) || '{"count":0,"lockedUntil":0}');
   } catch (e) {}
   if (state.lockedUntil && now >= state.lockedUntil) {
     state = { count: 0, lockedUntil: 0 };
@@ -325,11 +355,11 @@ function recordLoginFailure_() {
     state.lockedUntil = now + 5 * 60 * 1000;
     state.count = 0;
   }
-  props.setProperty(PROP_LOGIN_FAIL, JSON.stringify(state));
+  props.setProperty(PROP_LOGIN_FAIL + (asAdmin ? '_ADMIN' : ''), JSON.stringify(state));
 }
 
-function clearLoginFailure_() {
-  PropertiesService.getScriptProperties().deleteProperty(PROP_LOGIN_FAIL);
+function clearLoginFailure_(asAdmin) {
+  PropertiesService.getScriptProperties().deleteProperty(PROP_LOGIN_FAIL + (asAdmin ? '_ADMIN' : ''));
 }
 
 // ==================== HARI LIBUR & 14 HARI KERJA ====================
@@ -660,7 +690,9 @@ function doGet(e) {
         });
       }
 
+      const role = getTokenRole_(token);
       const scope = String(params.scope || 'session').trim();
+      if (scope === 'all' && role !== 'admin') return adminOnlyError_();
       const printLinks = getPrintLinks_(ss);
       const values = sh.getDataRange().getValues();
       const cutoffMs = getSessionCutoffWibMs_();
@@ -672,6 +704,7 @@ function doGet(e) {
           sessionCutoffWib: formatWibIso_(cutoffMs),
           spreadsheetUrl: ss.getUrl(),
           printLinks: printLinks,
+          pinInfo: role === 'admin' ? getPinInfo_() : undefined,
           settings: getStoredSettings_()
         });
       }
@@ -696,6 +729,7 @@ function doGet(e) {
         sessionCutoffWib: formatWibIso_(cutoffMs),
         spreadsheetUrl: ss.getUrl(),
         printLinks: printLinks,
+        pinInfo: role === 'admin' ? getPinInfo_() : undefined,
         settings: getStoredSettings_()
       });
     }
@@ -722,24 +756,29 @@ function doPost(e) {
 
     // 1. LOGIN PETUGAS (Verifikasi PIN di server -> kembalikan token sesi + antrean aktif dalam 1 round-trip!)
     if (action === 'login') {
-      const throttle = checkLoginThrottle_();
+      const asAdmin = body.app === 'admin';
+      const throttle = checkLoginThrottle_(asAdmin);
       if (throttle.blocked) {
         return jsonOut_({ ok: false, error: throttle.error });
       }
       const inputPin = String(body.pin || '').trim();
-      const storedPin = getStoredPin_();
+      const adminPin = getAdminPin_();
+      // Selama PIN Admin belum dibuat, SIMPRO Admin dibuka dengan PIN penguji agar tidak terkunci
+      const storedPin = asAdmin && adminPin ? adminPin : getStoredPin_();
       if (inputPin !== storedPin) {
-        recordLoginFailure_();
-        return jsonOut_({ ok: false, error: 'PIN petugas tidak sesuai.' });
+        recordLoginFailure_(asAdmin);
+        return jsonOut_({ ok: false, error: asAdmin && adminPin ? 'PIN Admin tidak sesuai.' : 'PIN petugas tidak sesuai.' });
       }
-      clearLoginFailure_();
-      const session = createSessionToken_();
+      clearLoginFailure_(asAdmin);
+      const role = asAdmin ? 'admin' : (body.app === 'penguji' ? 'penguji' : '');
+      const session = createSessionToken_(role);
       const resp = {
         ok: true,
         token: session.token,
         expiresAt: session.expiresAt,
         settings: getStoredSettings_()
       };
+      if (asAdmin) resp.pinInfo = getPinInfo_();
       if (body.includeRecords) {
         try {
           const ss = getTargetSpreadsheet_();
@@ -776,6 +815,21 @@ function doPost(e) {
       if (!isValidToken_(token)) {
         return jsonOut_({ ok: false, authError: true, error: 'Sesi petugas tidak valid. Silakan login PIN kembali.' });
       }
+      if (getTokenRole_(token) !== 'admin') return adminOnlyError_();
+
+      // Periksa kedua PIN lebih dulu supaya tidak ada yang tersimpan sebagian
+      const newPin = String(body.newPin || '').trim();
+      const newAdminPin = String(body.newAdminPin || '').trim();
+      if (newPin && (newPin.length < 4 || newPin.length > 20 || newPin === DEFAULT_PIN)) {
+        return jsonOut_({ ok: false, error: 'PIN penguji baru harus 4 sampai 20 karakter dan bukan PIN bawaan.' });
+      }
+      if (newAdminPin && (newAdminPin.length < 6 || newAdminPin.length > 20)) {
+        return jsonOut_({ ok: false, error: 'PIN Admin harus 6 sampai 20 karakter.' });
+      }
+      if ((newPin || newAdminPin) && (newPin || getStoredPin_()) === (newAdminPin || getAdminPin_())) {
+        return jsonOut_({ ok: false, error: 'PIN Admin harus berbeda dari PIN penguji.' });
+      }
+
       const incoming = body.settings || {};
       const current = getStoredSettings_();
       const updated = {
@@ -792,20 +846,19 @@ function doPost(e) {
       const props = PropertiesService.getScriptProperties();
       props.setProperty(PROP_SETTINGS, JSON.stringify(updated));
 
-      let pinChanged = false;
-      const newPin = String(body.newPin || '').trim();
       if (newPin) {
-        if (newPin.length < 4 || newPin.length > 20) {
-          return jsonOut_({ ok: false, error: 'PIN baru harus 4 sampai 20 karakter.' });
-        }
         props.setProperty(PROP_PIN, newPin);
-        revokeOtherTokens_(token);
-        pinChanged = true;
+        revokeTokensByRole_('penguji', token);
+      }
+      if (newAdminPin) {
+        props.setProperty(PROP_PIN_ADMIN, newAdminPin);
+        revokeTokensByRole_('admin', token);
       }
 
       return jsonOut_({
         ok: true,
-        pinChanged: pinChanged,
+        pinChanged: !!(newPin || newAdminPin),
+        pinInfo: getPinInfo_(),
         settings: updated
       });
     }
@@ -906,13 +959,13 @@ function doPost(e) {
         const asalNo = findPassedTahap1_(values, colMap, targetNo, nama, golongan);
         if (asalNo) {
           catatanTahap2Reg = 'Pendaftaran Ujian Praktik Tahap II. Lulus Tahap I sesuai No. Ujian ' + asalNo;
-        } else if (isValidToken_(String(body.token || '').trim())) {
+        } else if (getTokenRole_(String(body.token || '').trim()) === 'admin') {
           catatanTahap2Reg = 'Pendaftaran Ujian Praktik Tahap II. ' + CATATAN_T1_PETUGAS;
         } else {
           return jsonOut_({
             ok: false,
             code: 'T1_NOT_VERIFIED',
-            error: 'Kelulusan Tahap I untuk nomor, nama, dan golongan SIM ini tidak ditemukan. Gunakan No. Ujian, nama, dan golongan yang sama seperti saat Tahap I, atau minta petugas mendaftarkan Anda.'
+            error: 'Kelulusan Tahap I untuk nomor, nama, dan golongan SIM ini tidak ditemukan. Gunakan No. Ujian, nama, dan golongan yang sama seperti saat Tahap I, atau minta petugas Admin mendaftarkan Anda.'
           });
         }
       }
@@ -1019,6 +1072,15 @@ function doPost(e) {
           kodeVerifikasi: saved.kodeVerifikasi,
           printInfo: body.preparePrint ? populatePrintSheet_(ss, { noUjian: targetNo, kategori: saved.kategori, tahap: 1 }) : null
         });
+      }
+
+      if (getTokenRole_(token) !== 'admin') {
+        if (!prevRow) {
+          return jsonOut_({ ok: false, error: 'Data peserta ' + targetNo + ' tidak ditemukan di Google Sheets.' });
+        }
+        if (String(prevRow[colMap.status] || 'MENUNGGU').trim().toUpperCase() !== 'MENUNGGU') {
+          return jsonOut_({ ok: false, code: 'ASSESS_CONFLICT', error: 'Nilai peserta ini sudah terkunci. Koreksi hanya dapat dilakukan dari SIMPRO Admin.' });
+        }
       }
 
       const waktuApproveWib = resolveAssessedAtWib_(body.assessedAt, prevRow && prevRow[colMap.waktuDaftar]);
@@ -1170,6 +1232,11 @@ function doPost(e) {
         });
       }
 
+      const curT2 = String(prevRow[colMap.statusTahap2] || 'MENUNGGU').trim().toUpperCase();
+      if (curT2 !== 'MENUNGGU' && getTokenRole_(token) !== 'admin') {
+        return jsonOut_({ ok: false, code: 'ASSESS_CONFLICT', error: 'Nilai Tahap II peserta ini sudah terkunci. Koreksi hanya dapat dilakukan dari SIMPRO Admin.' });
+      }
+
       const waktuApproveT2Wib = resolveAssessedAtWib_(body.assessedAt, prevRow[colMap.waktuApprove] || prevRow[colMap.waktuDaftar]);
       const batasUlangT2 = finalStatusT2 === 'TIDAK LULUS' ? hitung14HariKerja_(ss, waktuApproveT2Wib) : '';
       const pengujiT2Nama = String(rec.pengujiTahap2Nama || '').trim().slice(0, 100);
@@ -1227,6 +1294,7 @@ function doPost(e) {
       if (!isValidToken_(token)) {
         return jsonOut_({ ok: false, authError: true, error: 'Sesi petugas tidak valid.' });
       }
+      if (getTokenRole_(token) !== 'admin') return adminOnlyError_();
       const targetNo = String(body.noUjian || '').trim().toUpperCase();
       const kategori = String(body.kategori || 'R2').trim().toUpperCase() === 'R4' ? 'R4' : 'R2';
       const tahap = Number(body.tahap) === 2 ? 2 : 1;

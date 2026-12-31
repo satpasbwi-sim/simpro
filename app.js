@@ -4,12 +4,15 @@
    Berbasis Perpol 5/2021 jo. Perpol 2/2023 & Kep Kakorlantas 105/VIII/2023
    ===================================================================== */
 
-const STORAGE_KEY = 'simpro_records_v1';
+// SIMPRO Admin memakai penyimpanan sendiri supaya sesinya tidak tercampur dengan R2/R4 di HP yang sama
+const IS_ADMIN_APP = Boolean(window.APP_PRESET && window.APP_PRESET.mode === 'admin');
+const KEY_SUFFIX = IS_ADMIN_APP ? '_admin' : '';
+const STORAGE_KEY = 'simpro_records_v1' + KEY_SUFFIX;
 const SETTINGS_KEY = 'simpro_settings_v1';
-const AUTH_TOKEN_KEY = 'simpro_session_token_v2';
+const AUTH_TOKEN_KEY = 'simpro_session_token_v2' + KEY_SUFFIX;
 const LEGACY_AUTH_KEY = 'simpro_penguji_auth_v1';
-const LOCAL_CLEAR_AFTER_KEY = 'simpro_local_clear_after_v1';
-const OUTBOX_KEY = 'simpro_outbox_v1';
+const LOCAL_CLEAR_AFTER_KEY = 'simpro_local_clear_after_v1' + KEY_SUFFIX;
+const OUTBOX_KEY = 'simpro_outbox_v1' + KEY_SUFFIX;
 const REQUEST_TIMEOUT_MS = 30000;
 const NO_UJIAN_REGEX = /^[A-Z0-9][A-Z0-9._-]{0,29}$/;
 
@@ -307,12 +310,13 @@ async function loginWithPin(pin) {
     const res = await fetch(settings.gasUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'login', pin, includeRecords: true })
+      body: JSON.stringify({ action: 'login', app: IS_ADMIN_APP ? 'admin' : 'penguji', pin, includeRecords: true })
     });
     const json = await res.json();
     if (json && json.ok && json.token) {
       saveAuthToken(json.token);
       if (json.settings) applyServerSettings(json.settings);
+      renderPinNotice(json.pinInfo);
 
       // Jika server langsung mengembalikan records sesi aktif (1 round-trip), pakai langsung!
       if (Array.isArray(json.records)) {
@@ -369,10 +373,28 @@ async function lockPengujiSession(silent = false) {
     }).catch(() => {});
   }
 
-  if (activeMode === 'penguji-r2' || activeMode === 'penguji-r4') {
+  renderPinNotice(null);
+  if (IS_ADMIN_APP || isExaminerOnlyMode()) {
     document.getElementById('pengujiPopup')?.classList.add('open');
   }
   if (!silent) showToast('Sesi petugas dikunci. Masukkan PIN untuk masuk kembali.');
+}
+
+/** Peringatan di SIMPRO Admin bila PIN Admin belum dibuat atau PIN penguji masih bawaan. */
+function renderPinNotice(pinInfo) {
+  if (!IS_ADMIN_APP) return;
+  document.getElementById('pinNotice')?.remove();
+  if (!pinInfo) return;
+  const msgs = [];
+  if (!pinInfo.adminPinSet) msgs.push('PIN Admin belum dibuat, sehingga PIN penguji masih bisa membuka aplikasi ini.');
+  if (pinInfo.pengujiPinDefault) msgs.push('PIN penguji masih PIN bawaan dan mudah ditebak.');
+  if (!msgs.length) return;
+  const bar = document.createElement('div');
+  bar.id = 'pinNotice';
+  bar.className = 'alert alert-warn no-print';
+  bar.innerHTML = `<strong>⚠️ Amankan PIN.</strong> ${msgs.join(' ')}
+    <div class="btn-group" style="margin-top:8px;"><button type="button" class="btn btn-primary btn-sm" data-action="open-pin-settings">Atur PIN sekarang</button></div>`;
+  document.querySelector('main')?.prepend(bar);
 }
 
 function unlockPengujiUI(navigateToPenguji = false) {
@@ -380,7 +402,7 @@ function unlockPengujiUI(navigateToPenguji = false) {
   updateOfficerGatesUI();
   document.getElementById('pengujiPopup')?.classList.remove('open');
   if (navigateToPenguji) {
-    switchTab('penguji');
+    switchTab(IS_ADMIN_APP ? 'pemohon' : 'penguji');
   }
   renderAll();
 }
@@ -763,6 +785,7 @@ async function syncPullAll(silent = false) {
     }
     if (json && json.ok && Array.isArray(json.records)) {
       if (json.settings) applyServerSettings(json.settings);
+      renderPinNotice(json.pinInfo);
       applyServerRecords(json.records);
       saveLocal();
       updateSyncIndicator('online', 'Terhubung Google Sheets');
@@ -980,6 +1003,19 @@ function applyModeAndPopups() {
       switchTab('penguji');
       document.getElementById('pengujiPopup').classList.add('open');
     }
+    return;
+  }
+
+  // SIMPRO Admin: seluruh menu berada di balik PIN Admin
+  if (activeMode === 'admin') {
+    document.body.classList.add('mode-admin');
+    if (authToken) {
+      unlockPengujiUI(!cekParam);
+    } else {
+      updateOfficerGatesUI();
+      document.getElementById('pengujiPopup').classList.add('open');
+    }
+    if (cekParam) openCekHasil(cekParam);
     return;
   }
 
@@ -2696,6 +2732,11 @@ document.addEventListener('click', (e) => {
   } else if (action === 'cetak-a5') {
     const tahap = Number(btn.dataset.tahap) === 2 ? 2 : 1;
     cetakA5(no, null, tahap);
+  } else if (action === 'open-pin-settings') {
+    switchTab('rekap');
+    const inp = document.getElementById('setPinAdmin');
+    inp?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    inp?.focus({ preventScroll: true });
   } else if (action === 'outbox-send') {
     if (!authToken) document.getElementById('pengujiPopup')?.classList.add('open');
     else flushOutbox();
@@ -2722,7 +2763,7 @@ document.addEventListener('click', (e) => {
 function hasUnsavedInput() {
   if (activeRecordNo) return true;
   const val = (id) => (document.getElementById(id)?.value || '').trim();
-  if (val('regNama') || val('regHp') || val('pinInput') || val('popupPinInput') || val('setPin')) return true;
+  if (val('regNama') || val('regHp') || val('pinInput') || val('popupPinInput') || val('setPin') || val('setPinAdmin')) return true;
   if (activeMode === 'pemohon' && (val('regNoUjian') || val('cekNoInput'))) return true;
   if (document.getElementById('regSuccessBox')?.style.display === 'block') return true;
   if (document.getElementById('a5Modal')?.classList.contains('open')) return true;
@@ -2764,10 +2805,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!pin) return;
     if (btn) { btn.disabled = true; btn.textContent = 'Memverifikasi PIN...'; }
     const res = await loginWithPin(pin);
-    if (btn) { btn.disabled = false; btn.textContent = '👮 Buka Penilaian Penguji'; }
+    if (btn) { btn.disabled = false; btn.textContent = IS_ADMIN_APP ? '🗂️ Buka SIMPRO Admin' : '👮 Buka Penilaian Penguji'; }
     if (res.ok) {
       inp.value = '';
-      showToast('Mode Penilaian Penguji aktif.');
+      showToast(IS_ADMIN_APP ? 'SIMPRO Admin terbuka.' : 'Mode Penilaian Penguji aktif.');
     } else {
       showToast(res.error || 'PIN salah!');
     }
@@ -2860,7 +2901,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btn) { btn.disabled = false; btn.textContent = 'Masuk Penilaian Penguji'; }
     if (res.ok) {
       inp.value = '';
-      showToast('Mode Penilaian Penguji aktif.');
+      showToast(IS_ADMIN_APP ? 'SIMPRO Admin terbuka.' : 'Mode Penilaian Penguji aktif.');
     } else {
       showToast(res.error || 'PIN salah!');
     }
@@ -2947,6 +2988,11 @@ document.addEventListener('DOMContentLoaded', () => {
       pengujiR4Nrp: settings.pengujiR4Nrp || ''
     };
     const newPin = document.getElementById('setPin').value.trim();
+    const newAdminPin = (document.getElementById('setPinAdmin')?.value || '').trim();
+    if (newAdminPin && newAdminPin !== document.getElementById('setPinAdmin2').value.trim()) {
+      showToast('PIN Admin dan ulangannya tidak sama. Periksa kembali.');
+      return;
+    }
     const newGasUrl = document.getElementById('setGasUrl').value.trim() || DEFAULT_SETTINGS.gasUrl;
 
     settings = { ...settings, ...newSettings, gasUrl: newGasUrl };
@@ -2960,7 +3006,8 @@ document.addEventListener('DOMContentLoaded', () => {
           action: 'saveSettings',
           token: authToken,
           settings: newSettings,
-          newPin
+          newPin,
+          newAdminPin
         })
       });
       const json = await res.json();
@@ -2971,7 +3018,11 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       if (json && json.ok) {
         if (json.settings) applyServerSettings(json.settings);
-        document.getElementById('setPin').value = '';
+        ['setPin', 'setPinAdmin', 'setPinAdmin2'].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.value = '';
+        });
+        renderPinNotice(json.pinInfo);
         renderAll();
         showToast(json.pinChanged ? 'Pengaturan & PIN baru tersimpan terpusat di server!' : 'Pengaturan tersimpan terpusat ke seluruh perangkat!');
       } else {
@@ -3052,7 +3103,7 @@ document.addEventListener('DOMContentLoaded', () => {
       reloadTimer = setInterval(reloadWhenIdle, 5000);
       reloadWhenIdle();
     });
-    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=36';
+    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=37';
     navigator.serviceWorker.register(swUrl).catch(() => {});
   }
 

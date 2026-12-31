@@ -1,0 +1,33 @@
+{
+  "id": "/simpro/admin/",
+  "name": "SIMPRO Admin — Satpas Polresta Banyuwangi",
+  "short_name": "SIMPRO Admin",
+  "description": "Pendaftaran, cetak A5, rekap, dan pengaturan SIMPRO untuk petugas Admin",
+  "start_url": "/simpro/admin/",
+  "scope": "/simpro/admin/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#064e3b",
+  "theme_color": "#064e3b",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "../icon-admin-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "../icon-admin-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "../icon-admin-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=36" />
+  <link rel="stylesheet" href="./styles.css?v=37" />
   <style>
     .batch-bar {
       background: linear-gradient(135deg, #081d38, #134074);
@@ -128,12 +128,12 @@
       </div>
       <div class="popup-body">
         <p style="font-size:0.84rem; color:var(--muted); margin-bottom:12px; text-align:center;">
-          Halaman Cetak Massal mengakses data seluruh peserta uji praktik. Masukkan PIN Petugas untuk melanjutkan.
+          Halaman Cetak Massal mengakses data seluruh peserta uji praktik. Masukkan PIN Admin untuk melanjutkan.
         </p>
         <form id="formBatchPin">
           <div class="form-group">
-            <label for="batchPinInput">PIN Petugas</label>
-            <input type="password" id="batchPinInput" placeholder="Masukkan PIN Petugas" inputmode="numeric" autocomplete="off" required />
+            <label for="batchPinInput">PIN Admin</label>
+            <input type="password" id="batchPinInput" placeholder="PIN Admin" autocomplete="off" required />
           </div>
           <div id="batchLoginErr" class="alert alert-warn" style="display:none; margin-bottom:10px;"></div>
           <button type="submit" class="btn btn-primary btn-block" id="btnBatchLoginSubmit">🔓 Buka Cetak Massal A5</button>
@@ -147,12 +147,12 @@
   <!-- Area Cetak A5 Multi-Halaman -->
   <section id="printArea" aria-label="Area Cetak Massal A5"></section>
 
-  <script src="./qr.js?v=36"></script>
-  <script src="./rubrik.js?v=36"></script>
-  <script src="./a5.js?v=36"></script>
+  <script src="./qr.js?v=37"></script>
+  <script src="./rubrik.js?v=37"></script>
+  <script src="./a5.js?v=37"></script>
   <script>
     const GAS_URL = 'https://script.google.com/macros/s/AKfycbx1VIrTmG13f1SU8WO-uI4Dk5sPZ1xj6YdYzRE_aCsD3gilm4JrumzeIPuxY4mtyysWVA/exec';
-    const AUTH_TOKEN_KEY = 'simpro_session_token_v2';
+    const AUTH_TOKEN_KEY = 'simpro_session_token_v2_admin';
     let allRecords = [];
     let settings = {
       kopBaris1: '',
@@ -250,7 +250,7 @@
       try {
         const res = await fetch(`${GAS_URL}?action=list&scope=all&token=${encodeURIComponent(token)}`);
         const json = await res.json();
-        if (json && json.authError) {
+        if (json && (json.authError || json.code === 'ADMIN_ONLY')) {
           saveToken('');
           showLoginGate('Sesi petugas tidak valid atau sudah dikunci. Silakan masukkan PIN kembali.');
           return;
@@ -309,7 +309,7 @@
           const res = await fetch(GAS_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: 'login', pin })
+            body: JSON.stringify({ action: 'login', app: 'admin', pin })
           });
           const json = await res.json();
           if (json && json.ok && json.token) {
