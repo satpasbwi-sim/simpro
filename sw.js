@@ -1,13 +1,13 @@
-const CACHE_NAME = 'simpro-satpas-bwi-v29';
+const CACHE_NAME = 'simpro-satpas-bwi-v30';
 const ASSETS = [
   './',
   './index.html',
   './qr-pemohon.html',
   './cetak-massal.html',
-  './styles.css?v=29',
-  './rubrik.js?v=29',
-  './qr.js?v=29',
-  './app.js?v=29',
+  './styles.css?v=30',
+  './rubrik.js?v=30',
+  './qr.js?v=30',
+  './app.js?v=30',
   './manifest.json',
   './icon.svg',
   './icon-r2.svg',
@@ -52,7 +52,7 @@ self.addEventListener('fetch', (event) => {
     (url.searchParams.has('v') && (url.pathname.endsWith('.css') || url.pathname.endsWith('.js')));
 
   if (isImmutableAsset) {
-    // Cache-first untuk ikon & aset berversi (?v=29) agar startup instan
+    // Cache-first untuk ikon & aset berversi (?v=30) agar startup instan
     event.respondWith(
       caches.match(req).then((cached) =>
         cached || fetch(req).then((res) => {

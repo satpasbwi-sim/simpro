@@ -1198,7 +1198,7 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
     detailHtml = `
       <div class="alert alert-ok">
         <strong>Selamat!</strong> Anda tidak melakukan kesalahan pada seluruh materi uji praktik <strong>${escapeHtml(info.nama)}</strong> (0 pelanggaran).<br/>
-        Silakan tunjukkan kepada petugas uji praktik untuk dicetak bukti lulus ini dan selanjutnya menuju loket (Pencetakan &amp; Penyerahan SIM) untuk mengambil SIM.
+        Silakan tunjukkan kepada petugas uji praktik untuk dicetak bukti lulus ujian tahap I.
       </div>`;
   } else {
     const batasUlang = rec.batasUjianUlang || hitungBatasUjianUlang(rec.waktuApprove || rec.waktuDaftar);
@@ -2690,7 +2690,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=29';
+    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=30';
     navigator.serviceWorker.register(swUrl).catch(() => {});
   }
 
