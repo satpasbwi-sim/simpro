@@ -7,7 +7,7 @@
   <title>SIMPRO — Sistem Penilaian Praktik SIM Online | Satpas Polresta Banyuwangi</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=22" />
+  <link rel="stylesheet" href="./styles.css?v=23" />
 </head>
 <body>
   <!-- TOPBAR -->
@@ -300,7 +300,7 @@
             </div>
           </div>
 
-          <div class="btn-group" style="margin-top:12px;">
+          <div class="btn-group form-nilai-actions" style="margin-top:12px;">
             <button type="button" class="btn btn-success" id="btnApproveSimpan">✅ Approve &amp; Simpan Hasil</button>
             <button type="button" class="btn btn-primary" id="btnApproveCetak">🖨️ Approve &amp; Cetak A5</button>
             <button type="button" class="btn btn-outline" id="btnBatalNilai">Tutup Form</button>
@@ -577,6 +577,25 @@
     </div>
   </div>
 
+  <!-- POP-UP PENILAIAN TERKUNCI & SUDAH DINILAI (SIMPRO R2 & R4) -->
+  <div class="popup-backdrop no-print" id="lockedResultPopup" role="dialog" aria-modal="true" aria-label="Status Penilaian Terkunci">
+    <div class="popup-card locked-popup-card">
+      <div class="popup-head locked-popup-head">
+        <div class="locked-popup-icon" aria-hidden="true">🔒</div>
+        <h2 id="lockedPopupTitle">Sudah Terkunci &amp; Sudah Dinilai</h2>
+        <small id="lockedPopupSub">Penilaian berhasil di-approve, disimpan, dan terkunci</small>
+      </div>
+      <div class="popup-body locked-popup-body">
+        <div id="lockedPopupStatusBadge" class="locked-status-pill"></div>
+        <div class="locked-summary-box" id="lockedPopupSummary"></div>
+        <p class="locked-note-text" id="lockedPopupNote">
+          Data penilaian ini sudah terkunci pada perangkat penguji dan tidak dapat diubah kembali.
+        </p>
+        <button type="button" class="btn btn-primary btn-block" id="btnCloseLockedPopup">OK, Tutup</button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL PRATINJAU KERTAS A5 -->
   <div class="modal-backdrop no-print" id="a5Modal" role="dialog" aria-modal="true" aria-label="Pratinjau Cetak Kertas A5">
     <div class="modal-dialog">
@@ -600,8 +619,8 @@
 
   <div class="toast no-print" id="toast"></div>
 
-  <script src="./qr.js?v=22"></script>
-  <script src="./rubrik.js?v=22"></script>
-  <script src="./app.js?v=22"></script>
+  <script src="./qr.js?v=23"></script>
+  <script src="./rubrik.js?v=23"></script>
+  <script src="./app.js?v=23"></script>
 </body>
 </html>

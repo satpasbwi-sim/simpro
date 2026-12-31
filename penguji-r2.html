@@ -7,7 +7,7 @@
   <title>SIMPRO R2 (Aiptu Bakhrul Ilmi, S.H.) — Satpas Polresta Banyuwangi</title>
   <link rel="manifest" href="./manifest-r2.json" />
   <link rel="icon" type="image/svg+xml" href="./icon-r2.svg" />
-  <link rel="stylesheet" href="./styles.css?v=22" />
+  <link rel="stylesheet" href="./styles.css?v=23" />
 </head>
 <body>
   <!-- TOPBAR -->
@@ -188,7 +188,7 @@
       <!-- Gate PIN Penguji -->
       <div class="card" id="pengujiLoginCard" style="max-width:460px; margin:20px auto;">
         <div class="card-title" id="pengujiLoginTitle">🔒 Akses Khusus Penilaian Penguji</div>
-        <p class="card-sub" id="pengujiLoginSub">Masukkan PIN Petugas Penguji untuk membuka lembar penilaian, approval, dan cetak hasil A5.</p>
+        <p class="card-sub" id="pengujiLoginSub">Masukkan PIN Petugas Penguji untuk membuka lembar penilaian dan approval hasil uji praktik.</p>
         <form id="formPinPenguji">
           <div class="form-group">
             <label for="pinInput">PIN Petugas</label>
@@ -300,9 +300,8 @@
             </div>
           </div>
 
-          <div class="btn-group" style="margin-top:12px;">
+          <div class="btn-group form-nilai-actions" style="margin-top:12px;">
             <button type="button" class="btn btn-success" id="btnApproveSimpan">✅ Approve &amp; Simpan Hasil</button>
-            <button type="button" class="btn btn-primary" id="btnApproveCetak">🖨️ Approve &amp; Cetak A5</button>
             <button type="button" class="btn btn-outline" id="btnBatalNilai">Tutup Form</button>
           </div>
         </div>
@@ -350,7 +349,7 @@
     <section class="tab-panel" id="tab-rekap">
       <div class="card" id="rekapLockedCard" style="max-width:460px; margin:20px auto; text-align:center;">
         <div class="card-title" style="justify-content:center;">🔒 Akses Khusus Petugas / Admin Satpas</div>
-        <p class="card-sub">Menu Rekapitulasi, Ekspor CSV, Cetak Massal A5, dan Pengaturan dilindungi PIN Petugas.</p>
+        <p class="card-sub">Menu Rekapitulasi dilindungi PIN Petugas.</p>
         <button type="button" class="btn btn-primary" data-action="open-login-popup">🔓 Masuk PIN Petugas</button>
       </div>
       <div id="rekapContent" style="display:none;">
@@ -577,32 +576,30 @@
     </div>
   </div>
 
-  <!-- MODAL PRATINJAU KERTAS A5 -->
-  <div class="modal-backdrop no-print" id="a5Modal" role="dialog" aria-modal="true" aria-label="Pratinjau Cetak Kertas A5">
-    <div class="modal-dialog">
-      <div class="modal-bar">
-        <strong id="a5ModalTitle">📄 Pratinjau Lembar Hasil (Kertas A5 • 148 × 210 mm)</strong>
-        <div class="btn-group">
-          <button type="button" class="btn btn-gold btn-sm" id="btnPrintFromModal">🖨️ Cetak A5 (PWA)</button>
-          <a class="btn btn-success btn-sm" id="btnPrintGsheetPdf" href="#" target="_blank" rel="noopener" style="text-decoration:none;">📊 Cetak PDF GSheet (A5)</a>
-          <a class="btn btn-outline btn-sm" id="btnOpenGsheetTab" href="#" target="_blank" rel="noopener" style="background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.3); text-decoration:none;">✏️ Buka Sheet Cetak</a>
-          <button type="button" class="btn btn-outline btn-sm" id="btnCloseA5Modal" style="background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.3);">✕ Tutup</button>
-        </div>
+  <!-- POP-UP PENILAIAN TERKUNCI & SUDAH DINILAI (SIMPRO R2 & R4) -->
+  <div class="popup-backdrop no-print" id="lockedResultPopup" role="dialog" aria-modal="true" aria-label="Status Penilaian Terkunci">
+    <div class="popup-card locked-popup-card">
+      <div class="popup-head locked-popup-head">
+        <div class="locked-popup-icon" aria-hidden="true">🔒</div>
+        <h2 id="lockedPopupTitle">Sudah Terkunci &amp; Sudah Dinilai</h2>
+        <small id="lockedPopupSub">Penilaian berhasil di-approve, disimpan, dan terkunci</small>
       </div>
-      <div class="modal-body">
-        <div class="a5-preview-paper" id="a5PreviewContent"></div>
+      <div class="popup-body locked-popup-body">
+        <div id="lockedPopupStatusBadge" class="locked-status-pill"></div>
+        <div class="locked-summary-box" id="lockedPopupSummary"></div>
+        <p class="locked-note-text" id="lockedPopupNote">
+          Data penilaian ini sudah terkunci pada SIMPRO R2 dan tidak dapat diubah kembali dari perangkat penguji.
+        </p>
+        <button type="button" class="btn btn-primary btn-block" id="btnCloseLockedPopup">OK, Tutup</button>
       </div>
     </div>
   </div>
 
-  <!-- AREA KHUSUS CETAK KERTAS A5 (HIDDEN ON SCREEN, SHOWN ON PRINT) -->
-  <section id="printArea" aria-label="Area Cetak Kertas A5"></section>
-
   <div class="toast no-print" id="toast"></div>
 
   <script>window.APP_PRESET = { mode: "penguji-r2", kategori: "R2" };</script>
-  <script src="./qr.js?v=22"></script>
-  <script src="./rubrik.js?v=22"></script>
-  <script src="./app.js?v=22"></script>
+  <script src="./qr.js?v=23"></script>
+  <script src="./rubrik.js?v=23"></script>
+  <script src="./app.js?v=23"></script>
 </body>
 </html>

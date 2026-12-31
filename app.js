@@ -45,6 +45,10 @@ let activeMode = 'default';       // 'default' | 'pemohon' | 'penguji' | 'penguj
 let deferredInstallPrompt = null;
 let sigPad1 = null;
 
+function isExaminerOnlyMode() {
+  return activeMode === 'penguji-r2' || activeMode === 'penguji-r4';
+}
+
 // -------------------- UTILITIES --------------------
 function escapeHtml(str) {
   return String(str ?? '')
@@ -657,10 +661,14 @@ function applyModeAndPopups() {
 
     if (isR2 || isR4) {
       document.body.classList.add('mode-examiner');
-      ['pengujiHeaderActions', 'syncStatusPill', 'btnTopQrPemohon', 'btnTopLock', 'btnClosePengujiPopup', 'cardBatchPrint', 'cardQuickLinks', 'cardSettings', 'rekapTableTitle', 'btnExportCsv'].forEach((id) => {
+      ['pengujiHeaderActions', 'syncStatusPill', 'btnTopQrPemohon', 'btnTopLock', 'btnClosePengujiPopup', 'cardBatchPrint', 'cardQuickLinks', 'cardSettings', 'rekapTableTitle', 'btnExportCsv', 'btnApproveCetak', 'a5Modal'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
       });
+      const loginSub = document.getElementById('pengujiLoginSub');
+      if (loginSub) {
+        loginSub.textContent = 'Masukkan PIN Petugas Penguji untuk membuka lembar penilaian dan approval hasil uji praktik.';
+      }
       // Hapus tab Daftar Pemohon, Cek Hasil Peserta, dan Hasil Ujian Praktik pada SIMPRO R2 & R4
       ['pemohon', 'cek-hasil', 'monitor'].forEach((tabKey) => {
         const btn = document.querySelector(`.nav-btn[data-tab="${tabKey}"]`);
@@ -1120,6 +1128,7 @@ function renderAntrean() {
     return;
   }
 
+  const examinerOnly = isExaminerOnlyMode();
   tbody.innerHTML = list
     .map((r) => {
       const info = getGolonganInfo(r.golongan);
@@ -1131,7 +1140,11 @@ function renderAntrean() {
           : r.status === 'TIDAK HADIR'
           ? '<span class="badge badge-tidak-hadir">TIDAK HADIR</span>'
           : '<span class="badge badge-menunggu">MENUNGGU</span>';
-      const canPrint = r.status === 'LULUS' || r.status === 'TIDAK LULUS';
+      const canPrint = !examinerOnly && (r.status === 'LULUS' || r.status === 'TIDAK LULUS');
+      const isLockedExaminer = examinerOnly && r.status !== 'MENUNGGU';
+      const primaryActionBtn = isLockedExaminer
+        ? `<button type="button" class="btn btn-locked btn-sm" data-action="locked-info" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai</button>`
+        : `<button type="button" class="btn btn-primary btn-sm" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">${r.status === 'MENUNGGU' ? '✏️ Nilai' : '📝 Ubah'}</button>`;
       return `
         <tr>
           <td><strong>${escapeHtml(r.noUjian)}</strong></td>
@@ -1141,13 +1154,67 @@ function renderAntrean() {
           <td>${stBadge}</td>
           <td>
             <div class="btn-group">
-              <button type="button" class="btn btn-primary btn-sm" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">${r.status === 'MENUNGGU' ? '✏️ Nilai' : '📝 Ubah'}</button>
+              ${primaryActionBtn}
               ${canPrint ? `<button type="button" class="btn btn-outline btn-sm" data-action="cetak-a5" data-no="${escapeHtml(r.noUjian)}">🖨️ A5</button>` : ''}
             </div>
           </td>
         </tr>`;
     })
     .join('');
+}
+
+function openLockedResultPopup(rec, justSaved = false) {
+  const popup = document.getElementById('lockedResultPopup');
+  if (!popup || !rec) return;
+
+  const info = getGolonganInfo(rec.golongan);
+  const katLabel = activeMode === 'penguji-r4' || rec.kategori === 'R4' ? 'SIMPRO R4' : 'SIMPRO R2';
+
+  const titleEl = document.getElementById('lockedPopupTitle');
+  const subEl = document.getElementById('lockedPopupSub');
+  const badgeEl = document.getElementById('lockedPopupStatusBadge');
+  const summaryEl = document.getElementById('lockedPopupSummary');
+  const noteEl = document.getElementById('lockedPopupNote');
+
+  if (titleEl) titleEl.textContent = 'Sudah Terkunci & Sudah Dinilai';
+  if (subEl) {
+    subEl.textContent = justSaved
+      ? 'Hasil penilaian berhasil di-approve, disimpan, dan terkunci.'
+      : 'Peserta ini sudah selesai dinilai dan hasilnya telah terkunci.';
+  }
+
+  if (badgeEl) {
+    if (rec.status === 'LULUS') {
+      badgeEl.className = 'locked-status-pill lulus';
+      badgeEl.textContent = '✅ LULUS — 0 Kesalahan';
+    } else if (rec.status === 'TIDAK LULUS') {
+      badgeEl.className = 'locked-status-pill tidak';
+      badgeEl.textContent = `❌ TIDAK LULUS — ${(rec.kesalahan || []).length} Kesalahan`;
+    } else {
+      badgeEl.className = 'locked-status-pill tidak-hadir';
+      badgeEl.textContent = '⚪ TIDAK HADIR';
+    }
+  }
+
+  if (summaryEl) {
+    summaryEl.innerHTML = `
+      <div class="locked-summary-row"><span>No. Ujian</span><strong>${escapeHtml(rec.noUjian)}</strong></div>
+      <div class="locked-summary-row"><span>Nama Pemohon</span><strong>${escapeHtml(rec.nama)}</strong></div>
+      <div class="locked-summary-row"><span>Golongan SIM</span><strong>${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</strong></div>
+      <div class="locked-summary-row"><span>Waktu Approve</span><strong>${escapeHtml(formatDateTimeID(rec.waktuApprove))}</strong></div>
+      <div class="locked-summary-row"><span>Penguji</span><strong>${escapeHtml(rec.penguji1Nama || '-')}</strong></div>
+    `;
+  }
+
+  if (noteEl) {
+    noteEl.textContent = `Penilaian peserta ini sudah terkunci pada ${katLabel} dan tidak dapat diubah kembali dari perangkat penguji.`;
+  }
+
+  popup.classList.add('open');
+}
+
+function closeLockedResultPopup() {
+  document.getElementById('lockedResultPopup')?.classList.remove('open');
 }
 
 function getDefaultExaminerForCategory(kategori) {
@@ -1161,6 +1228,10 @@ function bukaFormNilai(noUjian) {
   const rec = records.find((r) => r.noUjian.toUpperCase() === String(noUjian).toUpperCase());
   if (!rec) {
     showToast('Peserta tidak ditemukan.');
+    return;
+  }
+  if (isExaminerOnlyMode() && rec.status !== 'MENUNGGU') {
+    openLockedResultPopup(rec, false);
     return;
   }
   switchTab('penguji');
@@ -1207,7 +1278,7 @@ function applyAbsentToggleUI() {
     rubrik.style.pointerEvents = isAbsent ? 'none' : 'auto';
   }
   if (printBtn) {
-    printBtn.style.display = isAbsent ? 'none' : 'inline-flex';
+    printBtn.style.display = (isAbsent || isExaminerOnlyMode()) ? 'none' : 'inline-flex';
   }
   updateLiveStatusBanner();
 }
@@ -1287,6 +1358,18 @@ async function simpanApproval(andPrint = false) {
   const idx = records.findIndex((r) => r.noUjian === activeRecordNo);
   if (idx === -1) return;
 
+  const examinerOnly = isExaminerOnlyMode();
+  if (examinerOnly && records[idx].status !== 'MENUNGGU') {
+    const formCard = document.getElementById('formPenilaianCard');
+    if (formCard) formCard.style.display = 'none';
+    activeRecordNo = null;
+    openLockedResultPopup(records[idx], false);
+    return;
+  }
+  if (examinerOnly) {
+    andPrint = false;
+  }
+
   const p1Nama = document.getElementById('penguji1Nama').value.trim();
   const p1Nrp = document.getElementById('penguji1Nrp').value.trim();
 
@@ -1349,6 +1432,16 @@ async function simpanApproval(andPrint = false) {
 
   saveLocal();
   renderAll();
+
+  if (examinerOnly) {
+    const formCard = document.getElementById('formPenilaianCard');
+    if (formCard) formCard.style.display = 'none';
+    activeRecordNo = null;
+    showToast(`Hasil ${updated.noUjian} (${updated.status}) telah di-approve, disimpan, & terkunci!`);
+    openLockedResultPopup(updated, true);
+    return;
+  }
+
   showToast(
     pushRes && pushRes.printInfo
       ? `Hasil ${updated.noUjian} (${updated.status}) tersimpan & siap dicetak di sheet ${pushRes.printInfo.sheetName}!`
@@ -1486,6 +1579,7 @@ function buildA5SheetHtml(rec) {
 }
 
 async function cetakA5(noUjian, preloadedPrintInfo = null) {
+  if (isExaminerOnlyMode()) return;
   const rec = findRecordByNo(noUjian);
   if (!rec) return;
   const kat = rec.kategori === 'R4' ? 'R4' : 'R2';
@@ -1675,6 +1769,7 @@ function renderRekap() {
   }
 
   const tbody = document.getElementById('tabelRekapBody');
+  const examinerOnly = isExaminerOnlyMode();
   tbody.innerHTML = records.length === 0
     ? `<tr><td colspan="7" style="text-align:center; color:var(--muted); padding:20px;">Belum ada data sesi aktif.</td></tr>`
     : records
@@ -1688,7 +1783,12 @@ function renderRekap() {
               : r.status === 'TIDAK HADIR'
               ? '<span class="badge badge-tidak-hadir">TIDAK HADIR</span>'
               : '<span class="badge badge-menunggu">MENUNGGU</span>';
-          const canPrint = r.status === 'LULUS' || r.status === 'TIDAK LULUS';
+          const canPrint = !examinerOnly && (r.status === 'LULUS' || r.status === 'TIDAK LULUS');
+          const actionBtn = examinerOnly
+            ? (r.status === 'MENUNGGU'
+                ? `<button type="button" class="btn btn-outline btn-sm" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">✏️ Nilai</button>`
+                : `<button type="button" class="btn btn-locked btn-sm" data-action="locked-info" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai</button>`)
+            : `<button type="button" class="btn btn-outline btn-sm" data-action="cek-hasil" data-no="${escapeHtml(r.noUjian)}">👁️ Detail</button>`;
           return `
             <tr>
               <td><strong>${escapeHtml(r.noUjian)}</strong></td>
@@ -1699,9 +1799,7 @@ function renderRekap() {
               <td style="font-size:0.8rem;">${escapeHtml(r.penguji1Nama || '-')}</td>
               <td>
                 <div class="btn-group">
-                  ${(activeMode === 'penguji-r2' || activeMode === 'penguji-r4')
-                    ? `<button type="button" class="btn btn-outline btn-sm" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">📝 Nilai</button>`
-                    : `<button type="button" class="btn btn-outline btn-sm" data-action="cek-hasil" data-no="${escapeHtml(r.noUjian)}">👁️ Detail</button>`}
+                  ${actionBtn}
                   ${canPrint ? `<button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-no="${escapeHtml(r.noUjian)}">🖨️ A5</button>` : ''}
                 </div>
               </td>
@@ -1794,6 +1892,9 @@ document.addEventListener('click', (e) => {
     openCekHasil(no);
   } else if (action === 'nilai') {
     bukaFormNilai(no);
+  } else if (action === 'locked-info') {
+    const rec = findRecordByNo(no);
+    if (rec) openLockedResultPopup(rec, false);
   } else if (action === 'cetak-a5') {
     cetakA5(no);
   } else if (action === 'share-wa') {
@@ -1887,6 +1988,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'Escape') {
       closeGolonganMenu();
       closePermohonanMenu();
+      closeLockedResultPopup();
     }
   });
   document.getElementById('btnAutoNo')?.addEventListener('click', () => {
@@ -2062,6 +2164,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  // Locked Result Popup controls (SIMPRO R2 & R4)
+  document.getElementById('btnCloseLockedPopup')?.addEventListener('click', closeLockedResultPopup);
+  document.getElementById('lockedResultPopup')?.addEventListener('click', (e) => {
+    if (e.target.id === 'lockedResultPopup') closeLockedResultPopup();
+  });
+
   // A5 Preview Modal controls
   document.getElementById('btnCloseA5Modal')?.addEventListener('click', () => {
     document.getElementById('a5Modal').classList.remove('open');
@@ -2081,7 +2189,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    navigator.serviceWorker.register('./sw.js?v=22').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=23').catch(() => {});
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {

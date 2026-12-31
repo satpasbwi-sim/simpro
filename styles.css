@@ -591,6 +591,108 @@ select.select-compact optgroup {
   border-color: var(--navy);
 }
 
+.btn-locked {
+  background: #e2e8f0;
+  color: #334155;
+  border: 1.5px solid #cbd5e1;
+  white-space: nowrap;
+}
+
+.btn-locked:hover {
+  background: #cbd5e1;
+  color: var(--navy);
+}
+
+/* Pastikan seluruh elemen cetak A5 tidak pernah tampil pada mode SIMPRO R2 & R4 */
+body.mode-examiner #btnApproveCetak,
+body.mode-examiner #a5Modal {
+  display: none !important;
+}
+
+/* Aksi Form Penilaian (Approve & Simpan Hasil + Tutup Form) proporsional di Portrait & Landscape HP */
+.form-nilai-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: stretch;
+  margin-top: 14px;
+}
+
+.form-nilai-actions .btn {
+  min-height: 44px;
+  padding: 11px 16px;
+}
+
+body.mode-examiner .form-nilai-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 10px;
+  max-width: 540px;
+  width: 100%;
+  margin: 16px auto 4px;
+}
+
+body.mode-examiner .form-nilai-actions .btn {
+  width: 100%;
+  min-height: 46px;
+  padding: 11px 14px;
+  font-size: 0.9rem;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+}
+
+@media screen and (max-width: 560px) {
+  .form-nilai-actions {
+    gap: 8px;
+  }
+
+  .form-nilai-actions .btn {
+    flex: 1 1 140px;
+    min-height: 44px;
+    padding: 10px 10px;
+    font-size: 0.82rem;
+  }
+
+  body.mode-examiner .form-nilai-actions {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    gap: 8px;
+    max-width: 100%;
+    margin: 14px 0 2px;
+  }
+
+  body.mode-examiner .form-nilai-actions .btn {
+    min-height: 44px;
+    padding: 10px 8px;
+    font-size: 0.8rem;
+  }
+}
+
+@media screen and (max-width: 340px) {
+  body.mode-examiner .form-nilai-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media screen and (max-height: 520px) and (orientation: landscape) {
+  .form-nilai-actions {
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  body.mode-examiner .form-nilai-actions {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    max-width: 500px;
+    margin: 12px auto 2px;
+  }
+
+  body.mode-examiner .form-nilai-actions .btn {
+    min-height: 42px;
+    padding: 9px 14px;
+    font-size: 0.85rem;
+  }
+}
+
 .btn-sm {
   padding: 7px 11px;
   font-size: 0.8rem;
@@ -927,7 +1029,7 @@ tr:hover td {
   margin-bottom: 5px;
 }
 
-/* Role Welcome Pop-up Cards (QR Pemohon & Penguji) */
+/* Role Welcome Pop-up Cards (QR Pemohon, Penguji & Status Terkunci) */
 .popup-backdrop {
   position: fixed;
   inset: 0;
@@ -936,8 +1038,9 @@ tr:hover td {
   display: none;
   align-items: center;
   justify-content: center;
-  padding: 18px;
+  padding: 16px;
   z-index: 300;
+  overflow-y: auto;
 }
 
 .popup-backdrop.open {
@@ -947,8 +1050,11 @@ tr:hover td {
 .popup-card {
   background: #fff;
   border-radius: 20px;
-  max-width: 460px;
+  max-width: 440px;
   width: 100%;
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
   border: 2px solid #eab308;
@@ -965,6 +1071,7 @@ tr:hover td {
   color: #fff;
   text-align: center;
   padding: 20px 18px 16px;
+  flex-shrink: 0;
 }
 
 .popup-head img {
@@ -976,18 +1083,239 @@ tr:hover td {
 }
 
 .popup-head h2 {
-  font-size: 1.18rem;
+  font-size: 1.15rem;
   font-weight: 900;
   margin-bottom: 3px;
+  line-height: 1.25;
 }
 
 .popup-head small {
   color: #cbd5e1;
   font-size: 0.8rem;
+  display: block;
 }
 
 .popup-body {
   padding: 18px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Pop-up Penilaian Sudah Terkunci & Sudah Dinilai (SIMPRO R2 & R4) */
+.locked-popup-icon {
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 8px;
+  border-radius: 50%;
+  background: rgba(250, 204, 21, 0.18);
+  border: 2px solid #facc15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.55rem;
+  line-height: 1;
+}
+
+.locked-status-pill {
+  text-align: center;
+  font-weight: 900;
+  font-size: 0.92rem;
+  padding: 9px 12px;
+  border-radius: 10px;
+  margin-bottom: 12px;
+  border: 1.5px solid transparent;
+}
+
+.locked-status-pill.lulus {
+  background: var(--green-bg);
+  color: var(--green);
+  border-color: var(--green);
+}
+
+.locked-status-pill.tidak {
+  background: var(--red-bg);
+  color: var(--red);
+  border-color: var(--red);
+}
+
+.locked-status-pill.tidak-hadir {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: #64748b;
+}
+
+.locked-summary-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.locked-summary-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.83rem;
+  line-height: 1.3;
+  border-bottom: 1px dashed #e2e8f0;
+  padding-bottom: 5px;
+}
+
+.locked-summary-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.locked-summary-row span {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.locked-summary-row strong {
+  color: var(--navy);
+  text-align: right;
+  word-break: break-word;
+}
+
+.locked-note-text {
+  font-size: 0.78rem;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.4;
+  margin: 12px 0 14px;
+}
+
+/* Proporsional Pop-up pada HP Portrait */
+@media screen and (max-width: 560px) {
+  .popup-backdrop {
+    padding: 12px;
+  }
+
+  .popup-card {
+    max-width: 100%;
+    border-radius: 16px;
+  }
+
+  .popup-head {
+    padding: 16px 14px 12px;
+  }
+
+  .popup-head h2 {
+    font-size: 1.04rem;
+  }
+
+  .popup-head small {
+    font-size: 0.75rem;
+  }
+
+  .popup-body {
+    padding: 14px;
+  }
+
+  .locked-popup-icon {
+    width: 46px;
+    height: 46px;
+    font-size: 1.35rem;
+    margin-bottom: 6px;
+  }
+
+  .locked-status-pill {
+    font-size: 0.86rem;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+  }
+
+  .locked-summary-row {
+    font-size: 0.79rem;
+  }
+
+  .locked-note-text {
+    font-size: 0.75rem;
+    margin: 10px 0 12px;
+  }
+}
+
+/* Proporsional Pop-up pada HP Landscape (tinggi layar terbatas) */
+@media screen and (max-height: 520px) and (orientation: landscape) {
+  .popup-backdrop {
+    padding: 8px 14px;
+  }
+
+  .popup-card {
+    max-width: 490px;
+    max-height: 94dvh;
+    border-radius: 14px;
+  }
+
+  .popup-head {
+    padding: 10px 14px 8px;
+  }
+
+  .popup-head img {
+    width: 42px;
+    height: 42px;
+    margin-bottom: 4px;
+  }
+
+  .popup-head h2 {
+    font-size: 0.98rem;
+    margin-bottom: 1px;
+  }
+
+  .popup-head small {
+    font-size: 0.72rem;
+  }
+
+  .popup-body {
+    padding: 10px 14px 12px;
+  }
+
+  .locked-popup-icon {
+    width: 34px;
+    height: 34px;
+    font-size: 1.05rem;
+    margin-bottom: 4px;
+  }
+
+  .locked-status-pill {
+    font-size: 0.82rem;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+  }
+
+  .locked-summary-box {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px 14px;
+    padding: 8px 10px;
+  }
+
+  .locked-summary-row {
+    flex-direction: column;
+    gap: 1px;
+    font-size: 0.75rem;
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .locked-summary-row strong {
+    text-align: left;
+  }
+
+  .locked-note-text {
+    font-size: 0.72rem;
+    margin: 8px 0 9px;
+  }
+
+  #btnCloseLockedPopup {
+    min-height: 38px;
+    padding: 8px 14px;
+    font-size: 0.84rem;
+  }
 }
 
 .choice-btn {
