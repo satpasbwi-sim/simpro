@@ -130,6 +130,18 @@ function getSessionCutoffWibMs_() {
   return nowUtc >= today16WibUtc ? today16WibUtc : today00WibUtc;
 }
 
+function getDayStartWibMs_() {
+  return new Date(getWibDateKey_() + 'T00:00:00+07:00').getTime();
+}
+
+/** Tampil di antrean: data sesi ini, atau peserta hari ini yang belum selesai dinilai (tidak hilang pukul 16.00). */
+function isSesiAktif_(rec) {
+  const refIso = rec.waktuApproveTahap2 || rec.waktuApprove || rec.waktuDaftar;
+  const ts = refIso ? new Date(refIso).getTime() : 0;
+  const belumSelesai = rec.status === 'MENUNGGU' || (rec.status === 'LULUS' && rec.statusTahap2 === 'MENUNGGU' && !rec.lanjutanTahap2);
+  return ts >= (belumSelesai ? getDayStartWibMs_() : getSessionCutoffWibMs_());
+}
+
 /**
  * Cegah Formula Injection (=, +, -, @) dan lindungi nol depan / angka panjang
  * dengan prefix apostrof (') agar Google Sheets menyimpannya sebagai Plain Text.
@@ -585,6 +597,128 @@ function findPassedTahap1_(values, colMap, targetNo, nama, golongan) {
   return '';
 }
 
+/**
+ * Tahap II di hari lain didaftarkan dengan nomor baru (123 -> 123-T2, 123-T2U1).
+ * Hasil: kunci peserta asal -> baris lanjutan terbaru. Hanya dibaca, Sheet tidak diubah.
+ */
+function buildLanjutanTahap2_(values, colMap) {
+  const map = {};
+  for (let i = 1; i < values.length; i++) {
+    const r = values[i];
+    let no = String(r[colMap.noUjian] || '').trim().toUpperCase();
+    if (!/-T2(U\d+)?$/.test(no) || String(r[colMap.permohonan] || '').toLowerCase().indexOf('tahap ii') === -1) continue;
+    const kode = String(r[colMap.kodeKesalahanTahap2] || '').split(',').filter((s) => s.trim());
+    const lanjutan = {
+      noUjian: no,
+      status: String(r[colMap.statusTahap2] || 'MENUNGGU').trim(),
+      jumlahKesalahan: kode.length,
+      waktuApprove: r[colMap.waktuApproveTahap2] ? formatWibIso_(r[colMap.waktuApproveTahap2]) : ''
+    };
+    while (/-T2(U\d+)?$/.test(no)) {
+      no = no.replace(/-T2(U\d+)?$/, '');
+      map[kunciPeserta_(no, r[colMap.nama], r[colMap.golongan])] = lanjutan;
+    }
+  }
+  return map;
+}
+
+/** Nomor UP-YYYYMMDD-nnn berikutnya yang belum dipakai pada tanggal yang sama. */
+function nextAutoNo_(values, colMap, no) {
+  const prefix = no.replace(/\d+$/, '');
+  let max = 0;
+  for (let i = 1; i < values.length; i++) {
+    const v = String(values[i][colMap.noUjian] || '').trim().toUpperCase();
+    if (v.indexOf(prefix) === 0) max = Math.max(max, parseInt(v.slice(prefix.length), 10) || 0);
+  }
+  return prefix + ('00' + (max + 1)).slice(max + 1 > 999 ? -String(max + 1).length : -3);
+}
+
+function kunciPeserta_(no, nama, golongan) {
+  return [no, nama, golongan].map((s) => String(s || '').trim().toUpperCase().replace(/\s+/g, ' ')).join('|');
+}
+
+/** Pasang lanjutan hanya bila nomor ini lulus Tahap I dan Tahap II-nya sendiri belum dinilai. */
+function denganLanjutan_(rec, lanjutanMap) {
+  if (rec.status === 'LULUS' && rec.statusTahap2 === 'MENUNGGU' && !rec.waktuApproveTahap2) {
+    const l = lanjutanMap[kunciPeserta_(rec.noUjian, rec.nama, rec.golongan)];
+    if (l) rec.lanjutanTahap2 = l;
+  }
+  return rec;
+}
+
+/** Nomor asal tanpa akhiran ujian ulang / Tahap II: 123-U1, 123-T2, 123-T2U1 -> 123. */
+function nomorAsal_(no) {
+  let s = String(no || '').trim().toUpperCase();
+  while (/.-(T2(U\d+)?|U\d+)$/.test(s)) s = s.replace(/-(T2(U\d+)?|U\d+)$/, '');
+  return s;
+}
+
+function kunciAsal_(r, colMap) {
+  return kunciPeserta_(nomorAsal_(r[colMap.noUjian]), r[colMap.nama], r[colMap.golongan]);
+}
+
+/** Kegagalan tiap peserta (nomor asal, nama, dan golongan sama) untuk peringatan ujian ulang. */
+function buildRiwayatGagal_(values, colMap) {
+  const map = {};
+  for (let i = 1; i < values.length; i++) {
+    const r = values[i];
+    const t1 = String(r[colMap.status] || '').trim() === 'TIDAK LULUS';
+    const t2 = String(r[colMap.statusTahap2] || '').trim() === 'TIDAK LULUS';
+    if (!t1 && !t2) continue;
+    const k = kunciAsal_(r, colMap);
+    (map[k] = map[k] || []).push({
+      daftar: r[colMap.waktuDaftar] ? new Date(r[colMap.waktuDaftar]).getTime() : 0,
+      batas1: t1 ? tanggalTeks_(r[colMap.batasUlang]) || '-' : '',
+      batas2: t2 ? tanggalTeks_(r[colMap.batasUlangTahap2]) || '-' : ''
+    });
+  }
+  return map;
+}
+
+function tanggalTeks_(v) {
+  return v instanceof Date ? getWibDateKey_(v) : String(v || '').trim().slice(0, 10);
+}
+
+/** Hanya peringatan: ujian ulang lebih dari 2 kali, atau lewat batas 14 hari kerja dari kegagalan terakhir. */
+function peringatanUlang_(riwayat, kunci, waktuDaftar, tahap2) {
+  const daftar = waktuDaftar ? new Date(waktuDaftar).getTime() : Date.now();
+  const gagal = (riwayat[kunci] || [])
+    .filter((x) => (tahap2 ? x.batas2 : x.batas1) && x.daftar < daftar)
+    .sort((a, b) => a.daftar - b.daftar);
+  if (!gagal.length) return null;
+  const batas = tahap2 ? gagal[gagal.length - 1].batas2 : gagal[gagal.length - 1].batas1;
+  const lewat = batas !== '-' && getWibDateKey_(daftar) > batas ? batas : '';
+  return gagal.length > 2 || lewat ? { ke: gagal.length, lewat: lewat } : null;
+}
+
+/** Record petugas lengkap dengan nomor lanjutan Tahap II dan peringatan ujian ulang. */
+function recordPetugas_(r, colMap, lanjutanMap, riwayat) {
+  const rec = denganLanjutan_(rowToRecord_(r, colMap, false), lanjutanMap);
+  const tungguT2 = rec.status === 'LULUS' && rec.statusTahap2 === 'MENUNGGU' && !rec.lanjutanTahap2;
+  if (rec.status === 'MENUNGGU' || tungguT2) {
+    const p = peringatanUlang_(riwayat, kunciAsal_(r, colMap), r[colMap.waktuDaftar], tungguT2);
+    if (p) rec.peringatanUlang = p;
+  }
+  return rec;
+}
+
+/** Pendaftaran yang dibatalkan Admin tetap ada di Sheet, tetapi tidak ikut daftar, rekap, maupun cetak. */
+function isDibatalkan_(r, colMap) {
+  return String(r[colMap.status] || '').trim() === 'DIBATALKAN';
+}
+
+/** Lembar penguji dibuka untuk peserta atau golongan yang sudah tidak sama dengan isi Sheet. */
+function pesertaBerubah_(rec, prevRow, colMap) {
+  if (!prevRow) return false;
+  const gol = String(rec.golongan || '').trim().toUpperCase();
+  if (gol && gol !== String(prevRow[colMap.golongan] || '').trim().toUpperCase()) return true;
+  const a = rec.waktuDaftar ? new Date(rec.waktuDaftar).getTime() : NaN;
+  const b = prevRow[colMap.waktuDaftar] ? new Date(prevRow[colMap.waktuDaftar]).getTime() : NaN;
+  return !isNaN(a) && !isNaN(b) && Math.abs(a - b) >= 1000;
+}
+
+const PESAN_PESERTA_BERUBAH = 'Data peserta ini diubah Admin setelah lembar dibuka. Batalkan, lalu buka lagi dari antrean.';
+
 function rowToRecord_(r, colMap, stripPii) {
   const rawWaktuDaftar = r[colMap.waktuDaftar];
   const rawWaktuApprove = r[colMap.waktuApprove];
@@ -672,7 +806,7 @@ function doGet(e) {
         if (String(values[i][colMap.noUjian] || '').trim().toUpperCase() === target) {
           return jsonOut_({
             ok: true,
-            record: rowToRecord_(values[i], colMap, true),
+            record: denganLanjutan_(rowToRecord_(values[i], colMap, true), buildLanjutanTahap2_(values, colMap)),
             settings: getPublicSettings_()
           });
         }
@@ -702,6 +836,7 @@ function doGet(e) {
           ok: true,
           records: [],
           sessionCutoffWib: formatWibIso_(cutoffMs),
+          serverNow: Date.now(),
           spreadsheetUrl: ss.getUrl(),
           printLinks: printLinks,
           pinInfo: role === 'admin' ? getPinInfo_() : undefined,
@@ -710,22 +845,21 @@ function doGet(e) {
       }
 
       const colMap = buildColumnMap_(values[0]);
+      const lanjutanMap = buildLanjutanTahap2_(values, colMap);
+      const riwayat = buildRiwayatGagal_(values, colMap);
       const allRecords = [];
       for (let i = 1; i < values.length; i++) {
-        if (!String(values[i][colMap.noUjian] || '').trim()) continue;
-        allRecords.push(rowToRecord_(values[i], colMap, false));
+        if (!String(values[i][colMap.noUjian] || '').trim() || isDibatalkan_(values[i], colMap)) continue;
+        allRecords.push(recordPetugas_(values[i], colMap, lanjutanMap, riwayat));
       }
 
-      const activeRecords = allRecords.filter((rec) => {
-        const refIso = rec.waktuApproveTahap2 || rec.waktuApprove || rec.waktuDaftar;
-        const ts = refIso ? new Date(refIso).getTime() : 0;
-        return ts >= cutoffMs;
-      });
+      const activeRecords = allRecords.filter(isSesiAktif_);
 
       const resultList = (scope === 'all' ? allRecords : activeRecords).reverse();
       return jsonOut_({
         ok: true,
         records: resultList,
+        serverNow: Date.now(),
         sessionCutoffWib: formatWibIso_(cutoffMs),
         spreadsheetUrl: ss.getUrl(),
         printLinks: printLinks,
@@ -776,6 +910,7 @@ function doPost(e) {
         ok: true,
         token: session.token,
         expiresAt: session.expiresAt,
+        serverNow: Date.now(),
         settings: getStoredSettings_()
       };
       if (asAdmin) resp.pinInfo = getPinInfo_();
@@ -785,16 +920,15 @@ function doPost(e) {
           const sh = getOrCreateDataSheet_(ss);
           autoResetPrintSheetsIfNewDay_(ss);
           const values = sh.getDataRange().getValues();
-          const cutoffMs = getSessionCutoffWibMs_();
           const activeRecords = [];
           if (values.length > 1) {
             const colMap = buildColumnMap_(values[0]);
+            const lanjutanMap = buildLanjutanTahap2_(values, colMap);
+            const riwayat = buildRiwayatGagal_(values, colMap);
             for (let i = 1; i < values.length; i++) {
-              if (!String(values[i][colMap.noUjian] || '').trim()) continue;
-              const rec = rowToRecord_(values[i], colMap, false);
-              const refIso = rec.waktuApproveTahap2 || rec.waktuApprove || rec.waktuDaftar;
-              const ts = refIso ? new Date(refIso).getTime() : 0;
-              if (ts >= cutoffMs) activeRecords.push(rec);
+              if (!String(values[i][colMap.noUjian] || '').trim() || isDibatalkan_(values[i], colMap)) continue;
+              const rec = recordPetugas_(values[i], colMap, lanjutanMap, riwayat);
+              if (isSesiAktif_(rec)) activeRecords.push(rec);
             }
           }
           resp.records = activeRecords.reverse();
@@ -895,6 +1029,39 @@ function doPost(e) {
         if (String(values[i][colMap.noUjian] || '').trim().toUpperCase() === targetNo) {
           const existingStatus = String(values[i][colMap.status] || 'MENUNGGU').trim().toUpperCase();
           const existingStatusT2 = String(values[i][colMap.statusTahap2] || '').trim().toUpperCase();
+          const samaOrang = kunciPeserta_('', values[i][colMap.nama], values[i][colMap.golongan]) === kunciPeserta_('', nama, golongan);
+
+          // Nomor otomatis dibuat di perangkat, jadi bisa sama dengan milik peserta lain
+          if (!samaOrang && /^UP-\d{8}-\d+$/.test(targetNo)) {
+            const nextNo = nextAutoNo_(values, colMap, targetNo);
+            return jsonOut_({
+              ok: false,
+              code: 'DUPLICATE_AUTO',
+              suggestedNo: nextNo,
+              error: 'Nomor ' + targetNo + ' sudah dipakai peserta lain. Nomor berikutnya yang kosong: ' + nextNo + '.'
+            });
+          }
+
+          if (!isRegTahap2 && samaOrang && existingStatus === 'MENUNGGU') {
+            const daftarIso = values[i][colMap.waktuDaftar] ? formatWibIso_(values[i][colMap.waktuDaftar]) : '';
+            // Kiriman ulang setelah sinyal putus: data sudah masuk, tidak perlu baris baru
+            if (daftarIso && new Date(daftarIso).getTime() >= getDayStartWibMs_()) {
+              return jsonOut_({
+                ok: true,
+                noUjian: targetNo,
+                waktuDaftar: daftarIso,
+                kategori: kategori,
+                status: 'MENUNGGU',
+                statusTahap2: ''
+              });
+            }
+            return jsonOut_({
+              ok: false,
+              code: 'PREV_SESSION',
+              suggestedNo: targetNo.slice(0, 27) + '-U1',
+              error: 'Nomor Ujian ' + targetNo + ' terdaftar pada hari sebelumnya dan belum dinilai. Untuk masuk antrean hari ini, gunakan nomor ' + targetNo.slice(0, 27) + '-U1.'
+            });
+          }
 
           // Jika mendaftar Ujian Tahap II dengan No_Ujian yang sudah LULUS Tahap I
           if (isRegTahap2 && existingStatus === 'LULUS') {
@@ -916,7 +1083,7 @@ function doPost(e) {
             // Cek apakah baris masih dalam sesi aktif hari ini; jika ya pastikan Status Tahap II = MENUNGGU
             const refIso = values[i][colMap.waktuApprove] ? formatWibIso_(values[i][colMap.waktuApprove]) : (values[i][colMap.waktuDaftar] ? formatWibIso_(values[i][colMap.waktuDaftar]) : '');
             const refMs = refIso ? new Date(refIso).getTime() : 0;
-            if (refMs >= getSessionCutoffWibMs_()) {
+            if (refMs >= getDayStartWibMs_()) {
               if (existingStatusT2 !== 'MENUNGGU') {
                 sh.getRange(i + 1, colMap.statusTahap2 + 1).setValue('MENUNGGU');
               }
@@ -1008,8 +1175,80 @@ function doPost(e) {
         waktuDaftar: waktuDaftarWib,
         kategori: kategori,
         status: isRegTahap2 ? 'LULUS' : 'MENUNGGU',
-        statusTahap2: isRegTahap2 ? 'MENUNGGU' : ''
+        statusTahap2: isRegTahap2 ? 'MENUNGGU' : '',
+        peringatanUlang: peringatanUlang_(buildRiwayatGagal_(values, colMap), kunciPeserta_(nomorAsal_(targetNo), nama, golongan), waktuDaftarWib, isRegTahap2)
       });
+    }
+
+    // 4B. UBAH DATA / BATALKAN PENDAFTARAN (khusus SIMPRO Admin, selalu tercatat di Log Perubahan)
+    if (action === 'ubahPeserta' || action === 'batalkanPeserta') {
+      const token = String(body.token || '').trim();
+      if (!isValidToken_(token)) {
+        return jsonOut_({ ok: false, authError: true, error: 'Sesi petugas tidak valid. Silakan login PIN kembali.' });
+      }
+      if (getTokenRole_(token) !== 'admin') return adminOnlyError_();
+      const targetNo = String(body.noUjian || '').trim().toUpperCase();
+      const values = sh.getDataRange().getValues();
+      const colMap = buildColumnMap_(values[0]);
+      let idx = -1;
+      for (let i = 1; i < values.length && idx < 0; i++) {
+        if (targetNo && String(values[i][colMap.noUjian] || '').trim().toUpperCase() === targetNo) idx = i;
+      }
+      if (idx < 0) return jsonOut_({ ok: false, error: 'Data peserta ' + targetNo + ' tidak ditemukan di Google Sheets.' });
+      const row = values[idx];
+      const sudahDinilai = (r) => !!(r[colMap.waktuApprove] || r[colMap.waktuApproveTahap2] || String(r[colMap.status] || '').trim() === 'TIDAK LULUS');
+      const kunci = kunciAsal_(row, colMap);
+      const terkait = [];
+      for (let i = 1; i < values.length; i++) {
+        if (!isDibatalkan_(values[i], colMap) && kunciAsal_(values[i], colMap) === kunci) terkait.push(i);
+      }
+      const namaLama = String(row[colMap.nama] || '').trim();
+      const golLama = String(row[colMap.golongan] || '').trim().toUpperCase();
+      const setCell = (i, col, v) => sh.getRange(i + 1, col + 1).setValue(v);
+
+      if (action === 'batalkanPeserta') {
+        if (sudahDinilai(row)) {
+          return jsonOut_({ ok: false, error: 'Peserta ini sudah dinilai, jadi tidak bisa dibatalkan. Gunakan Koreksi Nilai.' });
+        }
+        if (terkait.some((i) => i !== idx && String(values[i][colMap.noUjian]).trim().toUpperCase().indexOf(targetNo + '-') === 0)) {
+          return jsonOut_({ ok: false, error: 'Nomor ini sudah punya nomor lanjutan. Batalkan nomor lanjutannya lebih dulu.' });
+        }
+        // Nomor dilepas supaya bisa dipakai lagi; tanda ~ tidak mungkin diketik sebagai nomor ujian
+        const dipakai = {};
+        values.forEach((r) => { dipakai[String(r[colMap.noUjian] || '').trim().toUpperCase()] = true; });
+        let n = 1;
+        while (dipakai[targetNo + '~BATAL' + n]) n++;
+        const statusLama = String(row[colMap.status] || 'MENUNGGU').trim();
+        setCell(idx, colMap.status, 'DIBATALKAN');
+        setCell(idx, colMap.statusTahap2, '');
+        setCell(idx, colMap.noUjian, safeTextCell_(targetNo + '~BATAL' + n, true));
+        appendAuditLog_(ss, { noUjian: targetNo, nama: namaLama, oldStatus: statusLama, newStatus: 'DIBATALKAN', oldKesalahan: '', newKesalahan: '', penguji: 'SIMPRO Admin', catatan: 'Pendaftaran dibatalkan' });
+        return jsonOut_({ ok: true, noUjian: targetNo });
+      }
+
+      const nama = String(body.nama || '').trim().toUpperCase().replace(/\s+/g, ' ').slice(0, 120);
+      const golongan = String(body.golongan || golLama).trim().toUpperCase();
+      if (!nama) return jsonOut_({ ok: false, error: 'Nama pemohon wajib diisi.' });
+      if (!GOLONGAN_KATEGORI[golongan]) return jsonOut_({ ok: false, error: 'Golongan SIM tidak dikenali.' });
+      const gantiGol = golongan !== golLama;
+      if (gantiGol && terkait.some((i) => sudahDinilai(values[i]))) {
+        return jsonOut_({ ok: false, error: 'Golongan tidak bisa diubah karena peserta ini sudah dinilai dengan materi golongan lama.' });
+      }
+      if (nama === namaLama && !gantiGol) return jsonOut_({ ok: true, noUjian: targetNo, jumlah: 0 });
+      // Nomor ulang dan Tahap II milik peserta yang sama ikut diubah supaya tetap terhubung
+      terkait.forEach((i) => {
+        setCell(i, colMap.nama, safeTextCell_(nama, false));
+        if (gantiGol) {
+          setCell(i, colMap.golongan, golongan);
+          setCell(i, colMap.kategori, GOLONGAN_KATEGORI[golongan]);
+        }
+      });
+      const ubah = [];
+      if (nama !== namaLama) ubah.push('Nama: ' + namaLama + ' menjadi ' + nama);
+      if (gantiGol) ubah.push('Golongan: ' + golLama + ' menjadi ' + golongan);
+      const st = String(row[colMap.status] || 'MENUNGGU').trim();
+      appendAuditLog_(ss, { noUjian: targetNo, nama: nama, oldStatus: st, newStatus: st, oldKesalahan: '', newKesalahan: '', penguji: 'SIMPRO Admin', catatan: 'Ubah Data (' + terkait.length + ' nomor). ' + ubah.join('; ') });
+      return jsonOut_({ ok: true, noUjian: targetNo, jumlah: terkait.length });
     }
 
     // 5. PENILAIAN & APPROVAL PENGUJI (WAJIB token petugas!)
@@ -1034,6 +1273,10 @@ function doPost(e) {
           prevRow = values[i];
           break;
         }
+      }
+
+      if (pesertaBerubah_(rec, prevRow, colMap)) {
+        return jsonOut_({ ok: false, code: 'ASSESS_CONFLICT', error: PESAN_PESERTA_BERUBAH });
       }
 
       const rawKesalahan = Array.isArray(rec.kesalahan)
@@ -1083,7 +1326,10 @@ function doPost(e) {
         }
       }
 
-      const waktuApproveWib = resolveAssessedAtWib_(body.assessedAt, prevRow && prevRow[colMap.waktuDaftar]);
+      // Koreksi mempertahankan tanggal ujian asli; waktu koreksinya ada di Log Perubahan
+      const waktuApproveWib = prevRow && prevRow[colMap.waktuApprove]
+        ? formatWibIso_(prevRow[colMap.waktuApprove])
+        : resolveAssessedAtWib_(body.assessedAt, prevRow && prevRow[colMap.waktuDaftar]);
       const waktuDaftarWib = prevRow && prevRow[colMap.waktuDaftar]
         ? formatWibIso_(prevRow[colMap.waktuDaftar])
         : formatWibIso_(rec.waktuDaftar || new Date());
@@ -1193,6 +1439,9 @@ function doPost(e) {
       if (!prevRow || rowIdx < 2) {
         return jsonOut_({ ok: false, error: 'Data peserta ' + targetNo + ' tidak ditemukan di Google Sheets.' });
       }
+      if (pesertaBerubah_(rec, prevRow, colMap)) {
+        return jsonOut_({ ok: false, code: 'ASSESS_CONFLICT', error: PESAN_PESERTA_BERUBAH });
+      }
       const statusT1 = String(prevRow[colMap.status] || '').trim().toUpperCase();
       if (statusT1 !== 'LULUS') {
         return jsonOut_({ ok: false, error: 'Peserta ' + targetNo + ' belum LULUS Ujian Tahap I sehingga belum dapat dinilai pada Tahap II.' });
@@ -1237,7 +1486,9 @@ function doPost(e) {
         return jsonOut_({ ok: false, code: 'ASSESS_CONFLICT', error: 'Nilai Tahap II peserta ini sudah terkunci. Koreksi hanya dapat dilakukan dari SIMPRO Admin.' });
       }
 
-      const waktuApproveT2Wib = resolveAssessedAtWib_(body.assessedAt, prevRow[colMap.waktuApprove] || prevRow[colMap.waktuDaftar]);
+      const waktuApproveT2Wib = prevRow[colMap.waktuApproveTahap2]
+        ? formatWibIso_(prevRow[colMap.waktuApproveTahap2])
+        : resolveAssessedAtWib_(body.assessedAt, prevRow[colMap.waktuApprove] || prevRow[colMap.waktuDaftar]);
       const batasUlangT2 = finalStatusT2 === 'TIDAK LULUS' ? hitung14HariKerja_(ss, waktuApproveT2Wib) : '';
       const pengujiT2Nama = String(rec.pengujiTahap2Nama || '').trim().slice(0, 100);
       const pengujiT2Nrp = String(rec.pengujiTahap2Nrp || '').trim().slice(0, 30);

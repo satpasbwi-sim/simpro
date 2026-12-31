@@ -127,9 +127,30 @@ function findRecordByNo(noUjian) {
 }
 
 // -------------------- RESET OTOMATIS HARIAN (00.00 WIB & 16.00 WIB) --------------------
+// Selisih jam perangkat dengan server; jam HP yang salah membuat antrean tampak kosong
+let clockOffsetMs = 0;
+function setClockFromServer(serverNow) {
+  const diff = Number(serverNow) - Date.now();
+  clockOffsetMs = Number.isFinite(diff) && serverNow && Math.abs(diff) > 60000 ? diff : 0;
+}
+function nowMs() {
+  return Date.now() + clockOffsetMs;
+}
+
+/** Data sesi ini, atau peserta hari ini yang belum selesai dinilai (tidak hilang pukul 16.00). */
+function isSesiAktif(r) {
+  const refIso = r.waktuApproveTahap2 || r.waktuApprove || r.waktuDaftar;
+  const ts = refIso ? new Date(refIso).getTime() : 0;
+  const belumSelesai = r.status === 'MENUNGGU' || (getTahap2Status(r) === 'MENUNGGU' && !getLanjutanTahap2(r));
+  const HARI = 24 * 60 * 60 * 1000;
+  const WIB_OFFSET = 7 * 60 * 60 * 1000;
+  const hariIni = Math.floor((nowMs() + WIB_OFFSET) / HARI) * HARI - WIB_OFFSET;
+  return ts >= Math.max(belumSelesai ? hariIni : getSessionCutoffWibMs(), getManualClearMs());
+}
+
 function getSessionCutoffWibMs() {
   const WIB_OFFSET = 7 * 60 * 60 * 1000;
-  const nowUtc = Date.now();
+  const nowUtc = nowMs();
   const wibNow = new Date(nowUtc + WIB_OFFSET);
   const y = wibNow.getUTCFullYear();
   const m = wibNow.getUTCMonth();
@@ -139,23 +160,20 @@ function getSessionCutoffWibMs() {
   return nowUtc >= today16WibUtc ? today16WibUtc : today00WibUtc;
 }
 
-function getEffectiveCutoffMs() {
-  let manualClearMs = 0;
+function getManualClearMs() {
   try {
-    manualClearMs = Number(localStorage.getItem(LOCAL_CLEAR_AFTER_KEY) || 0) || 0;
-  } catch (e) {}
-  return Math.max(getSessionCutoffWibMs(), manualClearMs);
+    return Number(localStorage.getItem(LOCAL_CLEAR_AFTER_KEY) || 0) || 0;
+  } catch (e) {
+    return 0;
+  }
 }
 
 function purgeExpiredDailyRecords(notify = false) {
-  const cutoffMs = getEffectiveCutoffMs();
   const before = records.length;
   records = records.filter((r) => {
     // Jangan buang nilai yang belum terkirim atau lembar yang sedang diisi penguji
     if (r.noUjian === activeRecordNo || isPendingAssessment(r.noUjian)) return true;
-    const refIso = r.waktuApprove || r.waktuDaftar;
-    const ts = refIso ? new Date(refIso).getTime() : 0;
-    return ts >= cutoffMs;
+    return isSesiAktif(r);
   });
   if (records.length !== before) {
     saveLocal();
@@ -167,7 +185,7 @@ function purgeExpiredDailyRecords(notify = false) {
     }
     renderAll();
     if (notify) {
-      showToast('Data tampilan harian PWA direset otomatis (16.00 WIB). Seluruh riwayat tetap tersimpan di Google Sheets.');
+      showToast('Peserta yang selesai dinilai dibersihkan dari layar. Seluruh riwayat tetap tersimpan di Google Sheets.');
     }
     return true;
   }
@@ -307,14 +325,14 @@ async function loginWithPin(pin) {
     return { ok: false, error: 'URL Google Apps Script belum dikonfigurasi.' };
   }
   try {
-    const res = await fetch(settings.gasUrl, {
+    const json = await fetchWithTimeout(settings.gasUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ action: 'login', app: IS_ADMIN_APP ? 'admin' : 'penguji', pin, includeRecords: true })
     });
-    const json = await res.json();
     if (json && json.ok && json.token) {
       saveAuthToken(json.token);
+      setClockFromServer(json.serverNow);
       if (json.settings) applyServerSettings(json.settings);
       renderPinNotice(json.pinInfo);
 
@@ -488,19 +506,16 @@ function overlayPending(list) {
 
 function applyServerRecords(serverRecords) {
   const localSigMap = new Map(records.map((r) => [r.noUjian.toUpperCase(), r.ttd1 || '']));
-  const effectiveCutoff = getEffectiveCutoffMs();
   // Google Sheets menjadi sumber kebenaran sesi aktif, tetap menghormati tombol Kosongkan Cache Lokal
   const fresh = serverRecords
-    .filter((srv) => {
-      const refIso = srv.waktuApprove || srv.waktuDaftar;
-      const ts = refIso ? new Date(refIso).getTime() : 0;
-      return ts >= effectiveCutoff;
-    })
+    .filter(isSesiAktif)
     .map((srv) => ({
       ...srv,
       ttd1: localSigMap.get(String(srv.noUjian || '').toUpperCase()) || '',
       ttd2: ''
     }));
+  const terbuka = activeRecordNo && records.find((r) => r.noUjian === activeRecordNo);
+  if (terbuka && !fresh.some((r) => r.noUjian === activeRecordNo)) fresh.push(terbuka);
   records = overlayPending(fresh)
     .sort((a, b) => String(b.waktuDaftar || '').localeCompare(String(a.waktuDaftar || '')));
 }
@@ -579,9 +594,9 @@ function renderOutboxBanner() {
 }
 
 /** fetch dengan batas waktu, supaya sinyal lemah tidak membuat tombol menggantung. */
-async function fetchWithTimeout(url, options = {}) {
+async function fetchWithTimeout(url, options = {}, ms = REQUEST_TIMEOUT_MS) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => ctl.abort(), ms);
   try {
     const res = await fetch(url, { ...options, signal: ctl.signal });
     return await res.json();
@@ -594,8 +609,7 @@ async function fetchWithTimeout(url, options = {}) {
 async function fetchPublicConfig() {
   if (!settings.gasUrl) return;
   try {
-    const res = await fetch(`${settings.gasUrl}?action=publicConfig`);
-    const json = await res.json();
+    const json = await fetchWithTimeout(`${settings.gasUrl}?action=publicConfig`);
     if (json && json.ok && json.settings) {
       applyServerSettings(json.settings);
       updateSyncIndicator('online', 'Terhubung Google Sheets');
@@ -674,6 +688,8 @@ async function syncAssessTahap2Record(rec, preparePrint = false, base = null, qu
       assessedAt: queued ? rec.waktuApproveTahap2 : '',
       record: {
         noUjian: rec.noUjian,
+        golongan: rec.golongan,
+        waktuDaftar: rec.waktuDaftar,
         statusTahap2: rec.statusTahap2,
         kesalahanTahap2: rec.kesalahanTahap2 || [],
         catatanTahap2: rec.catatanTahap2 || '',
@@ -706,7 +722,7 @@ async function syncAssessTahap2Record(rec, preparePrint = false, base = null, qu
 async function syncPreparePrint(noUjian, kategori, tahap = 1) {
   if (!settings.gasUrl || !authToken) return null;
   try {
-    const res = await fetch(settings.gasUrl, {
+    const json = await fetchWithTimeout(settings.gasUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
@@ -717,7 +733,6 @@ async function syncPreparePrint(noUjian, kategori, tahap = 1) {
         tahap: tahap === 2 ? 2 : 1
       })
     });
-    const json = await res.json();
     if (json && json.ok) return json;
   } catch (err) {
     console.warn('Prepare print gagal:', err);
@@ -728,8 +743,7 @@ async function syncPreparePrint(noUjian, kategori, tahap = 1) {
 async function syncLookupRecord(noUjian) {
   if (!settings.gasUrl) return null;
   try {
-    const res = await fetch(`${settings.gasUrl}?action=lookup&noUjian=${encodeURIComponent(noUjian)}`);
-    const json = await res.json();
+    const json = await fetchWithTimeout(`${settings.gasUrl}?action=lookup&noUjian=${encodeURIComponent(noUjian)}`);
     if (json && json.ok) {
       if (json.settings) applyServerSettings(json.settings);
       return json.record || null;
@@ -744,8 +758,7 @@ async function syncLookupRecord(noUjian) {
 async function fetchHistoryAll() {
   if (!settings.gasUrl || !authToken || !isAdminOfficerMode()) return null;
   try {
-    const res = await fetch(`${settings.gasUrl}?action=list&scope=all&token=${encodeURIComponent(authToken)}`);
-    const json = await res.json();
+    const json = await fetchWithTimeout(`${settings.gasUrl}?action=list&scope=all&token=${encodeURIComponent(authToken)}`, {}, 60000);
     if (json && json.authError) {
       await lockPengujiSession(true);
       showToast('Sesi petugas berakhir. Silakan login PIN kembali.');
@@ -784,8 +797,7 @@ async function syncPullAll(silent = false) {
     return false;
   }
   try {
-    const res = await fetch(`${settings.gasUrl}?action=list&token=${encodeURIComponent(authToken)}`);
-    const json = await res.json();
+    const json = await fetchWithTimeout(`${settings.gasUrl}?action=list&token=${encodeURIComponent(authToken)}`);
     if (json && json.authError) {
       await lockPengujiSession(true);
       if (!silent) showToast('Sesi petugas tidak valid. Silakan masukkan PIN kembali.');
@@ -794,6 +806,7 @@ async function syncPullAll(silent = false) {
     if (json && json.ok && Array.isArray(json.records)) {
       if (json.settings) applyServerSettings(json.settings);
       renderPinNotice(json.pinInfo);
+      setClockFromServer(json.serverNow);
       applyServerRecords(json.records);
       saveLocal();
       updateSyncIndicator('online', 'Terhubung Google Sheets');
@@ -1265,6 +1278,7 @@ async function handleDaftarSubmit(e) {
   }
 
   if (srvRes.waktuDaftar) rec.waktuDaftar = srvRes.waktuDaftar;
+  if (srvRes.peringatanUlang) rec.peringatanUlang = srvRes.peringatanUlang;
   if (srvRes.status) rec.status = srvRes.status;
   if (srvRes.statusTahap2 != null) rec.statusTahap2 = srvRes.statusTahap2;
   if (pengujiUnlocked) {
@@ -1294,6 +1308,7 @@ async function handleDaftarSubmit(e) {
         <div style="font-size:0.68rem; font-weight:700; color:#166534;">QR Cek Hasil</div>
       </div>
     </div>
+    ${srvRes.peringatanUlang ? `<div class="alert alert-warn" style="margin:10px 0 0;"><strong>Perhatian:</strong> ${escapeHtml(teksPeringatanUlang(srvRes.peringatanUlang))} Tanyakan kepada petugas sebelum menuju lapangan.</div>` : ''}
   `;
 
   document.getElementById('formDaftar').reset();
@@ -1323,6 +1338,7 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
 
   const adminMode = isAdminOfficerMode();
   let rec = preselectedRec;
+  let serverGagal = false;
 
   if (!rec) {
     if (!adminMode && !NO_UJIAN_REGEX.test(q)) {
@@ -1355,6 +1371,7 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
       const lookedUp = await syncLookupRecord(q);
       if (lookedUp === undefined) {
         rec = findRecordByNo(q);
+        serverGagal = !rec;
       } else if (lookedUp) {
         // Perkaya dengan data lokal/arsip petugas bila ada (mis. NRP penguji)
         const cached = findRecordByNo(lookedUp.noUjian);
@@ -1366,6 +1383,7 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
     // 2. Khusus Petugas Admin: jika tidak ditemukan lewat exact No. Ujian (mis. mencari berdasarkan NAMA atau sebagian No. Ujian lintas tanggal), cari ke seluruh riwayat Google Sheets
     if (!rec && adminMode) {
       const matches = await syncSearchHistoryAll(q);
+      serverGagal = matches === undefined;
       if (matches && matches.length === 1) {
         rec = matches[0];
         lastLookupRecord = rec;
@@ -1382,7 +1400,9 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
     out.innerHTML = `
       <div class="card">
         <div class="alert alert-warn" style="margin:0;">
-          ${adminMode
+          ${serverGagal
+            ? `<strong>Hasil belum bisa dibuka.</strong> Server tidak terjangkau, jadi ini bukan berarti nomor <strong>${escapeHtml(q)}</strong> tidak terdaftar. Periksa sinyal lalu tekan Cek Hasil lagi.`
+            : adminMode
             ? `Data peserta dengan kata kunci <strong>${escapeHtml(q)}</strong> tidak ditemukan pada seluruh riwayat Google Sheets.`
             : `Nomor Ujian <strong>${escapeHtml(q)}</strong> tidak ditemukan. Pastikan penulisan benar lalu coba lagi.`}
         </div>
@@ -1392,7 +1412,8 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
 
   const info = getGolonganInfo(rec.golongan);
   const isPrevDay = isPreviousDayRecord(rec);
-  const t2Status = getTahap2Status(rec);
+  const t2 = getHasilTahap2(rec);
+  const t2Status = t2.status;
   const t2DoneLulus = rec.status === 'LULUS' && t2Status === 'LULUS';
   const t2Failed = rec.status === 'LULUS' && t2Status === 'TIDAK LULUS';
   const t2Absent = rec.status === 'LULUS' && t2Status === 'TIDAK HADIR';
@@ -1427,7 +1448,13 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
     : '';
 
   let detailHtml = '';
-  if (rec.status === 'MENUNGGU') {
+  if (t2.no) {
+    detailHtml = `
+      <div class="alert ${t2DoneLulus ? 'alert-ok' : t2Failed || t2Absent ? 'alert-warn' : 'alert-info'}">
+        <strong>Tahap I: LULUS.</strong> Tahap II memakai <strong>No. ${escapeHtml(t2.no)}</strong> dengan status <strong>${escapeHtml(t2.status)}</strong>.
+        <div style="margin-top:10px;"><button type="button" class="btn btn-primary btn-sm" data-action="cek-hasil" data-no="${escapeHtml(t2.no)}">Lihat hasil No. ${escapeHtml(t2.no)}</button></div>
+      </div>`;
+  } else if (rec.status === 'MENUNGGU') {
     detailHtml = `
       <div class="alert alert-info">
         Peserta sudah terdaftar pada antrean uji praktik Tahap I <strong>${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</strong>. Hasil akan tampil otomatis segera setelah penguji praktik melakukan penilaian dan approval.
@@ -1515,11 +1542,22 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
 
   const cekUrl = buildCekUrl(rec.noUjian);
   const canAdminPrintT1 = adminMode && (rec.status === 'LULUS' || rec.status === 'TIDAK LULUS');
-  const canAdminPrintT2 = adminMode && rec.status === 'LULUS' && (t2Status === 'LULUS' || t2Status === 'TIDAK LULUS');
+  const canAdminPrintT2 = adminMode && !t2.no && rec.status === 'LULUS' && (t2Status === 'LULUS' || t2Status === 'TIDAK LULUS');
   const adminPrintBarHtml = (canAdminPrintT1 || canAdminPrintT2)
     ? `<div class="btn-group" style="margin-top:14px;">
          ${canAdminPrintT1 ? `<button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-tahap="1" data-no="${escapeHtml(rec.noUjian)}">🖨️ ${isPrevDay ? 'Cetak Ulang A5 Tahap I' : 'Cetak A5 Tahap I'}</button>` : ''}
          ${canAdminPrintT2 ? `<button type="button" class="btn btn-success btn-sm" data-action="cetak-a5" data-tahap="2" data-no="${escapeHtml(rec.noUjian)}">🖨️ ${isPrevDay ? 'Cetak Ulang A5 Tahap II' : 'Cetak A5 Tahap II'}</button>` : ''}
+       </div>`
+    : '';
+
+  const belumDinilai = !rec.waktuApprove && !rec.waktuApproveTahap2 && rec.status !== 'TIDAK LULUS';
+  const noAttr = `data-no="${escapeHtml(rec.noUjian)}"`;
+  const adminEditBarHtml = adminMode
+    ? `<div class="btn-group" style="margin-top:10px;">
+         ${rec.waktuApprove ? `<button type="button" class="btn btn-outline btn-sm" data-action="koreksi-nilai" data-tahap="1" ${noAttr}>📝 Koreksi Tahap I</button>` : ''}
+         ${rec.status === 'LULUS' && rec.waktuApproveTahap2 ? `<button type="button" class="btn btn-outline btn-sm" data-action="koreksi-nilai" data-tahap="2" ${noAttr}>📝 Koreksi Tahap II</button>` : ''}
+         <button type="button" class="btn btn-outline btn-sm" data-action="ubah-data" ${noAttr}>✏️ Ubah Data</button>
+         ${belumDinilai ? `<button type="button" class="btn btn-outline btn-sm" data-action="batalkan-peserta" ${noAttr}>🗑️ Batalkan</button>` : ''}
        </div>`
     : '';
 
@@ -1615,7 +1653,7 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
         </div>
         <div class="pass-info-cell">
           <span class="pass-info-lbl">Waktu Approve T2</span>
-          <strong class="pass-info-val">${formatDateTimeID(rec.waktuApproveTahap2)}</strong>
+          <strong class="pass-info-val">${formatDateTimeID(t2.waktu)}</strong>
         </div>
         <div class="pass-info-cell">
           <span class="pass-info-lbl">Kode Verifikasi</span>
@@ -1638,6 +1676,7 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
           ${rec.catatan ? `<div class="alert alert-info" style="margin-top:10px;"><strong>Catatan Penguji Tahap I:</strong> ${escapeHtml(rec.catatan)}</div>` : ''}
           ${rec.catatanTahap2 ? `<div class="alert alert-info" style="margin-top:8px;"><strong>Catatan Penguji Tahap II:</strong> ${escapeHtml(rec.catatanTahap2)}</div>` : ''}
           ${adminPrintBarHtml}
+          ${adminEditBarHtml}
         </div>
       </div>
     </div>
@@ -1716,7 +1755,7 @@ function renderAntrean() {
     (r) => activeKategoriFilter === 'ALL' || r.kategori === activeKategoriFilter
   );
   const waitingT1 = katRecords.filter((r) => r.status === 'MENUNGGU').length;
-  const waitingT2 = katRecords.filter((r) => r.status === 'LULUS' && getTahap2Status(r) === 'MENUNGGU').length;
+  const waitingT2 = katRecords.filter((r) => r.status === 'LULUS' && getTahap2Status(r) === 'MENUNGGU' && !getLanjutanTahap2(r)).length;
 
   const badgeEl = document.getElementById('badgeAntrean');
   if (badgeEl) badgeEl.textContent = waitingT1 + waitingT2;
@@ -1735,7 +1774,7 @@ function renderAntrean() {
   const isT2Mode = activePengujiTahap === 2;
   const query = (document.getElementById('pengujiCariNo')?.value || '').trim().toUpperCase();
   const baseList = katRecords.filter((r) => {
-    if (isT2Mode && r.status !== 'LULUS') return false;
+    if (isT2Mode && (r.status !== 'LULUS' || getLanjutanTahap2(r))) return false;
     const matchQuery =
       !query ||
       r.noUjian.toUpperCase().includes(query) ||
@@ -1803,7 +1842,7 @@ function renderAntrean() {
       return `
         <tr>
           <td><strong>${escapeHtml(r.noUjian)}</strong></td>
-          <td>${escapeHtml(r.nama)}</td>
+          <td>${escapeHtml(r.nama)}${effStatus === 'MENUNGGU' && r.peringatanUlang ? `<div class="peringatan-ulang">⚠️ ${escapeHtml(teksPeringatanUlang(r.peringatanUlang))}</div>` : ''}</td>
           <td><span class="badge ${r.kategori === 'R2' ? 'badge-r2' : 'badge-r4'}">${escapeHtml(info.nama)}</span></td>
           <td>${escapeHtml(isT2Mode ? 'Tahap II · Ruas Jalan' : r.permohonan)}</td>
           <td>${stBadge}</td>
@@ -1855,6 +1894,7 @@ function renderAntrean() {
               ${stBadge}
             </div>
             <div class="q-card-name">${escapeHtml(r.nama)}</div>
+            ${effStatus === 'MENUNGGU' && r.peringatanUlang ? `<div class="peringatan-ulang">⚠️ ${escapeHtml(teksPeringatanUlang(r.peringatanUlang))}</div>` : ''}
             <div class="q-card-meta">${escapeHtml(isT2Mode ? '✓ Lulus Tahap I • Uji Ruas Jalan (11 Indikator)' : r.permohonan)}</div>
             <div class="q-card-actions">${cardBtn}${!examinerOnly && (effStatus === 'LULUS' || effStatus === 'TIDAK LULUS') ? `<button type="button" class="btn btn-outline q-card-btn" data-action="cetak-a5" data-tahap="${isT2Mode ? '2' : '1'}" data-no="${escapeHtml(r.noUjian)}">🖨️ Cetak A5</button>` : ''}</div>
           </article>`;
@@ -1922,6 +1962,192 @@ function openLockedResultPopup(rec, justSaved = false, tahap = 1) {
   popup.classList.add('open');
 }
 
+/** Pop up tanya. Hasil: true bila tombol utama ditekan; validasi boleh menahan pop up tetap terbuka. */
+let tutupTanya = null;
+function tanya({ ikon = '📝', judul, sub = '', isi = '', tombol = 'Simpan', batal = 'Periksa lagi', validasi = null }) {
+  tutupTanya?.(false);
+  let popup = document.getElementById('tanyaPopup');
+  if (!popup) {
+    popup = document.createElement('div');
+    popup.id = 'tanyaPopup';
+    popup.className = 'popup-backdrop no-print';
+    popup.setAttribute('role', 'dialog');
+    popup.setAttribute('aria-modal', 'true');
+    popup.setAttribute('aria-labelledby', 'tanyaJudul');
+    document.body.appendChild(popup);
+  }
+  popup.innerHTML = `
+    <div class="popup-card locked-popup-card">
+      <div class="popup-head locked-popup-head">
+        <div class="locked-popup-icon" aria-hidden="true">${ikon}</div>
+        <h2 id="tanyaJudul">${escapeHtml(judul)}</h2>
+        ${sub ? `<small>${escapeHtml(sub)}</small>` : ''}
+      </div>
+      <form class="popup-body locked-popup-body">
+        ${isi}
+        <div class="tanya-aksi">
+          <button type="button" class="btn btn-outline" id="btnTanyaBatal">${escapeHtml(batal)}</button>
+          <button type="submit" class="btn btn-primary" id="btnTanyaYa">${escapeHtml(tombol)}</button>
+        </div>
+      </form>
+    </div>`;
+  popup.classList.add('open');
+  return new Promise((selesai) => {
+    tutupTanya = (hasil) => {
+      tutupTanya = null;
+      popup.classList.remove('open');
+      selesai(hasil);
+    };
+    popup.querySelector('#btnTanyaBatal').addEventListener('click', () => tutupTanya?.(false));
+    popup.querySelector('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const ya = popup.querySelector('#btnTanyaYa');
+      ya.disabled = true;
+      const boleh = validasi ? await validasi(popup) : true;
+      ya.disabled = false;
+      if (boleh) tutupTanya?.(true);
+    });
+    popup.querySelector(isi.includes('<input') ? 'input' : '#btnTanyaYa').focus();
+  });
+}
+
+function barisRingkas(label, nilai) {
+  return `<div class="locked-summary-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(nilai)}</strong></div>`;
+}
+
+function konfirmasiNilai(rec, tahap, status, kesalahan) {
+  const lama = tahap === 2 ? getTahap2Status(rec) : rec.status;
+  const t2 = getHasilTahap2(rec);
+  const kelas = status === 'LULUS' ? 'lulus' : status === 'TIDAK LULUS' ? 'tidak' : 'tidak-hadir';
+  return tanya({
+    judul: lama === 'MENUNGGU' ? 'Simpan nilai ini?' : 'Simpan koreksi ini?',
+    sub: isExaminerOnlyMode() ? 'Setelah disimpan, nilai terkunci dan hanya Admin yang bisa mengoreksi.' : '',
+    tombol: 'Ya, Simpan',
+    isi: `
+      <div class="locked-status-pill ${kelas}">${status}${status === 'TIDAK LULUS' ? ` (${kesalahan.length} kesalahan)` : status === 'LULUS' ? ' (tanpa kesalahan)' : ''}</div>
+      <div class="locked-summary-box">
+        ${barisRingkas('Nama Pemohon', rec.nama)}
+        ${barisRingkas('No. Ujian', rec.noUjian)}
+        ${barisRingkas('Golongan / Tahap', `${getGolonganInfo(rec.golongan).nama} • Tahap ${tahap === 2 ? 'II' : 'I'}`)}
+        ${kesalahan.length ? barisRingkas('Kode Kesalahan', kesalahan.join(', ')) : ''}
+        ${lama !== 'MENUNGGU' ? barisRingkas('Nilai Sebelumnya', lama) : ''}
+      </div>
+      ${tahap === 1 && rec.status === 'LULUS' && status !== 'LULUS' && t2.status && t2.status !== 'MENUNGGU'
+        ? `<div class="alert alert-warn">Tahap II peserta ini sudah tercatat ${escapeHtml(t2.status)}${t2.no ? ` di No. ${escapeHtml(t2.no)}` : ''}. Periksa juga hasil Tahap II setelah koreksi ini.</div>`
+        : ''}`
+  });
+}
+
+/** Kalimat peringatan ujian ulang; keputusan tetap di petugas. */
+function teksPeringatanUlang(p) {
+  if (!p) return '';
+  const alasan = [];
+  if (p.ke > 2) alasan.push(`ini ujian ulang ke-${p.ke}, sedangkan batasnya 2 kali`);
+  if (p.lewat) alasan.push(`batas 14 hari kerja sudah lewat pada ${formatDateID(p.lewat)}`);
+  const s = alasan.join(', dan ');
+  return s ? `${s[0].toUpperCase()}${s.slice(1)}.` : '';
+}
+
+// -------------------- KHUSUS ADMIN: KOREKSI, UBAH DATA, BATALKAN --------------------
+async function ambilPesertaLengkap(noUjian) {
+  const no = String(noUjian).toUpperCase();
+  const cari = (list) => (list || []).find((r) => r.noUjian.toUpperCase() === no);
+  const lokal = cari(records);
+  if (lokal) return lokal;
+  const list = await fetchHistoryAll();
+  if (list === undefined) showToast('Server tidak terjangkau. Periksa sinyal lalu coba lagi.');
+  return cari(list) || null;
+}
+
+async function koreksiNilai(noUjian, tahap) {
+  const rec = await ambilPesertaLengkap(noUjian);
+  if (!rec) return;
+  if (!records.some((r) => r.noUjian === rec.noUjian)) records.push({ ...rec, ttd1: '', ttd2: '' });
+  bukaFormNilai(rec.noUjian, tahap);
+}
+
+async function kirimAksiAdmin(payload) {
+  try {
+    const json = await fetchWithTimeout(settings.gasUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ ...payload, token: authToken })
+    });
+    if (json?.authError) await lockPengujiSession(true);
+    if (!json?.ok) showToast(json?.error || 'Perubahan gagal disimpan.');
+    return json;
+  } catch (err) {
+    showToast('Belum pasti tersimpan karena sinyal terputus. Periksa data peserta lalu coba lagi.');
+    return null;
+  }
+}
+
+async function segarkanSetelahUbah(noUjian) {
+  const no = noUjian.toUpperCase();
+  arsipDimuatAt = 0;
+  lastLookupRecord = null;
+  records = records.filter((r) => r.noUjian.toUpperCase() !== no);
+  historySearchCache = historySearchCache.filter((r) => r.noUjian.toUpperCase() !== no);
+  await Promise.all([syncPullAll(true), muatArsip()]);
+}
+
+async function ubahDataPeserta(noUjian) {
+  const rec = await ambilPesertaLengkap(noUjian);
+  if (!rec) return;
+  const opsi = Array.from(document.getElementById('regGolongan').options)
+    .map((o) => `<option value="${escapeHtml(o.value)}" ${o.value === rec.golongan ? 'selected' : ''}>${escapeHtml(o.textContent)}</option>`)
+    .join('');
+  const kunciGol = Boolean(rec.waktuApprove || rec.waktuApproveTahap2 || rec.status === 'TIDAK LULUS');
+  const ok = await tanya({
+    ikon: '✏️',
+    judul: 'Ubah Data Peserta',
+    sub: `No. Ujian ${rec.noUjian}`,
+    tombol: 'Simpan Perubahan',
+    batal: 'Tutup',
+    isi: `
+      <div class="tanya-isian">
+        <label for="ubahNama">Nama Pemohon</label>
+        <input type="text" id="ubahNama" maxlength="120" required value="${escapeHtml(rec.nama)}" autocomplete="off" />
+        <label for="ubahGolongan">Golongan SIM</label>
+        <select id="ubahGolongan" ${kunciGol ? 'disabled' : ''}>${opsi}</select>
+        <small>${kunciGol ? 'Golongan terkunci karena peserta sudah dinilai. ' : ''}Nomor ulang dan Tahap II milik peserta ini ikut diubah. Perubahan tercatat di Log Perubahan.</small>
+      </div>`,
+    validasi: async (popup) => {
+      const nama = popup.querySelector('#ubahNama').value.trim();
+      if (!nama) return false;
+      const res = await kirimAksiAdmin({ action: 'ubahPeserta', noUjian: rec.noUjian, nama, golongan: popup.querySelector('#ubahGolongan').value });
+      return Boolean(res?.ok || res?.authError);
+    }
+  });
+  if (!ok || !authToken) return;
+  await segarkanSetelahUbah(rec.noUjian);
+  openCekHasil(rec.noUjian);
+  showToast(`Data ${rec.noUjian} sudah diperbarui.`);
+}
+
+async function batalkanPeserta(noUjian) {
+  const rec = await ambilPesertaLengkap(noUjian);
+  if (!rec) return;
+  const ok = await tanya({
+    ikon: '🗑️',
+    judul: 'Batalkan pendaftaran ini?',
+    tombol: 'Ya, Batalkan',
+    batal: 'Jangan',
+    isi: `
+      <div class="locked-summary-box">${barisRingkas('Nama Pemohon', rec.nama)}${barisRingkas('No. Ujian', rec.noUjian)}${barisRingkas('Golongan', getGolonganInfo(rec.golongan).nama)}</div>
+      <p class="locked-note-text">Peserta hilang dari antrean dan rekap, dan nomornya bisa dipakai lagi. Barisnya tetap ada di Google Sheets dengan status DIBATALKAN.</p>`,
+    validasi: async () => {
+      const res = await kirimAksiAdmin({ action: 'batalkanPeserta', noUjian: rec.noUjian });
+      return Boolean(res?.ok || res?.authError);
+    }
+  });
+  if (!ok || !authToken) return;
+  document.getElementById('cekHasilOutput').innerHTML = '';
+  document.getElementById('cekNoInput').value = '';
+  await segarkanSetelahUbah(rec.noUjian);
+  showToast(`Pendaftaran ${rec.noUjian} dibatalkan.`);
+}
+
 function closeLockedResultPopup() {
   document.getElementById('lockedResultPopup')?.classList.remove('open');
 }
@@ -1942,6 +2168,11 @@ function bukaFormNilai(noUjian, tahap = 1) {
   const isT2 = Number(tahap) === 2;
   if (isT2 && rec.status !== 'LULUS') {
     showToast('Peserta harus LULUS Tahap I terlebih dahulu sebelum mengikuti Tahap II.');
+    return;
+  }
+  const lanjutan = isT2 && getLanjutanTahap2(rec);
+  if (lanjutan) {
+    showToast(`Tahap II peserta ini memakai No. ${lanjutan.noUjian}. Nilai lewat nomor itu.`);
     return;
   }
   const effStatus = isT2 ? getTahap2Status(rec) : rec.status;
@@ -1976,6 +2207,10 @@ function bukaFormNilai(noUjian, tahap = 1) {
     <strong>${isT2 ? 'Ujian' : 'Tahap'}:</strong> ${escapeHtml(isT2 ? 'Tahap II · Ruas Jalan Tertentu (✓ Lulus Tahap I)' : rec.permohonan)}
   `;
 
+  if (effStatus === 'MENUNGGU' && rec.peringatanUlang) {
+    document.getElementById('nilaiPesertaHeader').innerHTML += `<div class="peringatan-ulang">⚠️ ${escapeHtml(teksPeringatanUlang(rec.peringatanUlang))} Periksa berkas peserta sebelum menilai.</div>`;
+  }
+
   const ruasRow = document.getElementById('ruasJalanToggleRow');
   if (ruasRow) ruasRow.style.display = isT2 ? 'none' : 'flex';
 
@@ -2000,14 +2235,52 @@ function bukaFormNilai(noUjian, tahap = 1) {
 
   sigPad1.loadDataUrl(rec.ttd1 || '');
 
+  let draf = effStatus === 'MENUNGGU' ? bacaDraf()[`${rec.noUjian.toUpperCase()}|${isT2 ? 2 : 1}`] : null;
+  if (draf && draf.daftar !== rec.waktuDaftar) draf = null;
+  if (draf) {
+    document.getElementById('chkRuasJalan').checked = !isT2 && draf.ruas;
+    if (chkAbsent) chkAbsent.checked = draf.absen;
+    document.getElementById('nilaiCatatan').value = draf.catatan;
+    if (draf.kode.length || draf.absen || draf.catatan) showToast('Isian terakhir peserta ini dipulihkan. Periksa kembali sebelum menyimpan.');
+  }
   if (isT2) {
-    renderRubrikSections(RUBRIK_KESALAHAN.RUAS_JALAN || [], rec.kesalahanTahap2 || []);
+    renderRubrikSections(RUBRIK_KESALAHAN.RUAS_JALAN || [], draf ? draf.kode : rec.kesalahanTahap2 || []);
   } else {
-    renderRubrikChecklist(rec.golongan, !!rec.sertakanRuasJalan, rec.kesalahan || []);
+    renderRubrikChecklist(rec.golongan, draf ? draf.ruas : !!rec.sertakanRuasJalan, draf ? draf.kode : rec.kesalahan || []);
   }
   applyAbsentToggleUI();
   setFloatingLiveBarVisible(true);
   document.getElementById('formPenilaianCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// Centang yang belum disimpan ikut pulih bila HP mati atau halaman tertutup di tengah ujian
+const DRAF_KEY = 'simpro_draf_v1' + KEY_SUFFIX;
+const DRAF_MAKS_MS = 12 * 60 * 60 * 1000;
+
+function bacaDraf() {
+  let semua = {};
+  try { semua = JSON.parse(localStorage.getItem(DRAF_KEY) || '{}') || {}; } catch (e) {}
+  return Object.fromEntries(Object.entries(semua).filter(([, d]) => Date.now() - d.t < DRAF_MAKS_MS));
+}
+
+function tulisDraf(noUjian, tahap, isi) {
+  const semua = bacaDraf();
+  const kunci = `${String(noUjian).toUpperCase()}|${tahap}`;
+  if (isi) semua[kunci] = { ...isi, t: Date.now() };
+  else delete semua[kunci];
+  try { localStorage.setItem(DRAF_KEY, JSON.stringify(semua)); } catch (e) {}
+}
+
+function simpanDraf() {
+  const rec = activeRecordNo && records.find((r) => r.noUjian === activeRecordNo);
+  if (!rec || (activeFormTahap === 2 ? getTahap2Status(rec) : rec.status) !== 'MENUNGGU') return;
+  tulisDraf(activeRecordNo, activeFormTahap, {
+    daftar: rec.waktuDaftar,
+    kode: getCheckedKesalahan(),
+    absen: document.getElementById('chkTidakHadir').checked,
+    ruas: document.getElementById('chkRuasJalan').checked,
+    catatan: document.getElementById('nilaiCatatan').value
+  });
 }
 
 function applyAbsentToggleUI() {
@@ -2151,6 +2424,20 @@ async function pushAssessment(rec, tahap, preparePrint, base) {
 
 const OFFLINE_SAVED_MSG = 'Sinyal putus: nilai disimpan di perangkat ini dan akan dikirim otomatis.';
 
+/** Koreksi peserta hari lain: tutup lembar, lalu tampilkan hasil barunya di Cek Hasil. */
+function selesaiKoreksiArsip(rec, offline) {
+  document.getElementById('formPenilaianCard').style.display = 'none';
+  activeRecordNo = null;
+  setFloatingLiveBarVisible(false);
+  if (!offline) historySearchCache = historySearchCache.map((r) => (r.noUjian === rec.noUjian ? { ...rec } : r));
+  arsipDimuatAt = 0;
+  purgeExpiredDailyRecords();
+  switchTab('cek-hasil');
+  document.getElementById('cekNoInput').value = rec.noUjian;
+  renderCekHasil(rec.noUjian, rec);
+  showToast(offline ? OFFLINE_SAVED_MSG : `Koreksi ${rec.noUjian} tersimpan. Tanggal ujian tidak berubah.`);
+}
+
 async function simpanApproval(andPrint = false) {
   if (!activeRecordNo) return;
   let idx = records.findIndex((r) => r.noUjian === activeRecordNo);
@@ -2182,7 +2469,13 @@ async function simpanApproval(andPrint = false) {
   const isAbsent = !!document.getElementById('chkTidakHadir')?.checked;
   const kesalahan = isAbsent ? [] : getCheckedKesalahan();
   const status = isAbsent ? 'TIDAK HADIR' : (kesalahan.length === 0 ? 'LULUS' : 'TIDAK LULUS');
-  const nowIso = new Date().toISOString();
+  const noUjian = activeRecordNo;
+  const isArsip = !isSesiAktif(records[idx]);
+  if (!(await konfirmasiNilai(records[idx], isT2 ? 2 : 1, status, kesalahan))) return;
+  // Daftar bisa diperbarui selama pop up terbuka
+  idx = records.findIndex((r) => r.noUjian === noUjian);
+  if (idx === -1 || activeRecordNo !== noUjian) return;
+  const nowIso = new Date(nowMs()).toISOString();
 
   const btnSave = document.getElementById('btnApproveSimpan');
   const btnPrint = document.getElementById('btnApproveCetak');
@@ -2221,6 +2514,7 @@ async function simpanApproval(andPrint = false) {
       return;
     }
     if (pushRes.ok) applyAssessResponse(updatedT2, pushRes, 2);
+    tulisDraf(updatedT2.noUjian, 2, null);
 
     // Posisi peserta bisa bergeser bila daftar diperbarui selama menunggu server
     idx = records.findIndex((r) => r.noUjian === updatedT2.noUjian);
@@ -2239,6 +2533,7 @@ async function simpanApproval(andPrint = false) {
       return;
     }
 
+    if (isArsip) return selesaiKoreksiArsip(updatedT2, pushRes.offline);
     showToast(
       pushRes.offline
         ? OFFLINE_SAVED_MSG
@@ -2287,6 +2582,7 @@ async function simpanApproval(andPrint = false) {
     return;
   }
   if (pushRes.ok) applyAssessResponse(updated, pushRes, 1);
+  tulisDraf(updated.noUjian, 1, null);
 
   // Posisi peserta bisa bergeser bila daftar diperbarui selama menunggu server
   idx = records.findIndex((r) => r.noUjian === updated.noUjian);
@@ -2313,6 +2609,7 @@ async function simpanApproval(andPrint = false) {
     return;
   }
 
+  if (isArsip) return selesaiKoreksiArsip(updated, pushRes.offline);
   showToast(
     pushRes.offline
       ? OFFLINE_SAVED_MSG
@@ -2413,7 +2710,8 @@ function renderTvBoard() {
   tbody.innerHTML = sorted
     .map((r) => {
       const info = getGolonganInfo(r.golongan);
-      const t2St = getTahap2Status(r);
+      const t2 = getHasilTahap2(r);
+      const t2St = t2.status;
       let st;
       let ket;
       if (r.status === 'LULUS' && t2St === 'LULUS') {
@@ -2421,7 +2719,7 @@ function renderTvBoard() {
         ket = 'Lulus Tahap I & II • Silakan menuju loket pencetakan SIM';
       } else if (r.status === 'LULUS' && t2St === 'TIDAK LULUS') {
         st = '<span class="badge badge-tidak">❌ TIDAK LULUS T2</span>';
-        ket = `T1 Lulus • T2 ${(r.kesalahanTahap2 || []).length} kesalahan`;
+        ket = `T1 Lulus • T2 ${t2.jumlahSalah} kesalahan`;
       } else if (r.status === 'LULUS') {
         st = '<span class="badge badge-lulus">✅ LULUS TAHAP I</span>';
         ket = 'Lulus Tahap I • Menunggu Ujian Tahap II (Ruas Jalan)';
@@ -2646,15 +2944,16 @@ function renderRekap() {
       const info = getGolonganInfo(r.golongan);
       const t2St = getTahap2Status(r);
       const stBadge = badgeHasil(r.status, (r.kesalahan || []).length);
-      const t2Badge = t2St ? badgeHasil(t2St, (r.kesalahanTahap2 || []).length) : '-';
+      const t2 = getHasilTahap2(r);
+      const t2Badge = t2St ? badgeHasil(t2.status, t2.jumlahSalah) + (t2.no ? `<small class="no-lanjutan">No. ${escapeHtml(t2.no)}</small>` : '') : '-';
       const canPrintT1 = !examinerOnly && (r.status === 'LULUS' || r.status === 'TIDAK LULUS');
       const canPrintT2 = !examinerOnly && r.status === 'LULUS' && (t2St === 'LULUS' || t2St === 'TIDAK LULUS');
       const actionBtn = examinerOnly
         ? (r.status === 'MENUNGGU'
             ? `<button type="button" class="btn btn-outline btn-sm" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">✏️ Nilai T1</button>`
-            : t2St === 'MENUNGGU'
+            : t2St === 'MENUNGGU' && !t2.no
             ? `<button type="button" class="btn btn-primary btn-sm" data-action="nilai-t2" data-no="${escapeHtml(r.noUjian)}">🛣️ Nilai T2</button>`
-            : `<button type="button" class="btn btn-locked btn-sm" data-action="${t2St ? 'locked-info-t2' : 'locked-info'}" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai</button>`)
+            : `<button type="button" class="btn btn-locked btn-sm" data-action="${t2St && !t2.no ? 'locked-info-t2' : 'locked-info'}" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai</button>`)
         : `<button type="button" class="btn btn-outline btn-sm" data-action="cek-hasil" data-no="${escapeHtml(r.noUjian)}">👁️ Detail</button>`;
       return `
         <tr>
@@ -2680,12 +2979,13 @@ function renderRekap() {
       .map((r) => {
         const info = getGolonganInfo(r.golongan);
         const t2St = getTahap2Status(r);
+        const t2 = getHasilTahap2(r);
         const statusKey =
-          (r.status === 'LULUS' && t2St === 'LULUS')
+          (r.status === 'LULUS' && t2.status === 'LULUS')
             ? 'is-lulus'
-            : (r.status === 'TIDAK LULUS' || t2St === 'TIDAK LULUS')
+            : (r.status === 'TIDAK LULUS' || t2.status === 'TIDAK LULUS')
             ? 'is-tidak'
-            : (r.status === 'TIDAK HADIR' || t2St === 'TIDAK HADIR')
+            : (r.status === 'TIDAK HADIR' || t2.status === 'TIDAK HADIR')
             ? 'is-tidak-hadir'
             : r.status === 'LULUS'
             ? 'is-lulus'
@@ -2699,7 +2999,7 @@ function renderRekap() {
             ? '<span class="badge badge-tidak-hadir">T1: ABSEN</span>'
             : '<span class="badge badge-menunggu">T1: MENUNGGU</span>';
         const t2Line = t2St
-          ? ` • Tahap II: <strong>${escapeHtml(t2St)}${t2St === 'TIDAK LULUS' ? ` (${(r.kesalahanTahap2 || []).length})` : ''}</strong>`
+          ? ` • Tahap II: <strong>${escapeHtml(t2.status)}${t2.status === 'TIDAK LULUS' ? ` (${t2.jumlahSalah})` : ''}</strong>${t2.no ? ` (No. ${escapeHtml(t2.no)})` : ''}`
           : '';
         const cetakBtn = (tahap) =>
           `<button type="button" class="btn btn-${tahap === 2 ? 'success' : 'primary'} q-card-btn" data-action="cetak-a5" data-tahap="${tahap}" data-no="${escapeHtml(r.noUjian)}">🖨️ T${tahap}</button>`;
@@ -2709,9 +3009,9 @@ function renderRekap() {
             (['LULUS', 'TIDAK LULUS'].includes(t2St) ? cetakBtn(2) : '')
           : r.status === 'MENUNGGU'
           ? `<button type="button" class="btn btn-primary q-card-btn" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">✏️ Nilai Tahap I</button>`
-          : t2St === 'MENUNGGU'
+          : t2St === 'MENUNGGU' && !t2.no
           ? `<button type="button" class="btn btn-primary q-card-btn" data-action="nilai-t2" data-no="${escapeHtml(r.noUjian)}">🛣️ Nilai Tahap II (Ruas Jalan)</button>`
-          : `<button type="button" class="btn btn-locked q-card-btn" data-action="${t2St ? 'locked-info-t2' : 'locked-info'}" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai • Lihat Status</button>`;
+          : `<button type="button" class="btn btn-locked q-card-btn" data-action="${t2St && !t2.no ? 'locked-info-t2' : 'locked-info'}" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai • Lihat Status</button>`;
         return `
           <article class="q-card ${statusKey}">
             <div class="q-card-top">
@@ -2742,7 +3042,7 @@ async function exportCsv() {
     'Rincian_Kesalahan_T1', 'Catatan_Penguji_T1', 'Penguji_I', 'NRP_Penguji_I',
     'Waktu_Approve_T1', 'Batas_Ujian_Ulang_14HK', 'Kode_Verifikasi',
     'Status_Tahap_II', 'Jumlah_Kesalahan_T2', 'Kode_Kesalahan_T2', 'Catatan_T2',
-    'Penguji_T2', 'Waktu_Approve_T2', 'Batas_Ujian_Ulang_T2_14HK'
+    'Penguji_T2', 'Waktu_Approve_T2', 'Batas_Ujian_Ulang_T2_14HK', 'No_Lanjutan_T2'
   ];
 
   const rows = getPesertaRekap().map((r) => {
@@ -2755,16 +3055,16 @@ async function exportCsv() {
     const batas = r.status === 'TIDAK LULUS'
       ? (r.batasUjianUlang || formatDateID(hitungBatasUjianUlang(r.waktuApprove || r.waktuDaftar)))
       : '';
-    const t2St = getTahap2Status(r);
+    const t2 = getHasilTahap2(r);
     return [
       r.noUjian, r.nama, r.golongan, r.kategori, r.permohonan,
       r.hp || '', r.waktuDaftar, r.status, (r.kesalahan || []).length,
       (r.kesalahan || []).join(', '), rincian, r.catatan || '',
       r.penguji1Nama || '', r.penguji1Nrp || '',
       r.waktuApprove || '', batas, r.kodeVerifikasi || '',
-      t2St, (r.kesalahanTahap2 || []).length, (r.kesalahanTahap2 || []).join(', '),
-      r.catatanTahap2 || '', r.pengujiTahap2Nama || '', r.waktuApproveTahap2 || '',
-      r.batasUjianUlangTahap2 || ''
+      t2.status, t2.jumlahSalah, (r.kesalahanTahap2 || []).join(', '),
+      r.catatanTahap2 || '', r.pengujiTahap2Nama || '', t2.waktu || '',
+      r.batasUjianUlangTahap2 || '', t2.no
     ];
   });
 
@@ -2842,6 +3142,12 @@ document.addEventListener('click', (e) => {
   } else if (action === 'cetak-a5') {
     const tahap = Number(btn.dataset.tahap) === 2 ? 2 : 1;
     cetakA5(no, null, tahap);
+  } else if (action === 'koreksi-nilai') {
+    koreksiNilai(no, Number(btn.dataset.tahap) === 2 ? 2 : 1);
+  } else if (action === 'ubah-data') {
+    ubahDataPeserta(no);
+  } else if (action === 'batalkan-peserta') {
+    batalkanPeserta(no);
   } else if (action === 'open-pin-settings') {
     switchTab('rekap');
     const inp = document.getElementById('setPinAdmin');
@@ -2876,7 +3182,7 @@ function hasUnsavedInput() {
   if (val('regNama') || val('regHp') || val('pinInput') || val('popupPinInput') || val('setPin') || val('setPinAdmin')) return true;
   if (activeMode === 'pemohon' && (val('regNoUjian') || val('cekNoInput'))) return true;
   if (document.getElementById('regSuccessBox')?.style.display === 'block') return true;
-  if (document.querySelector('#a5Modal.open, #cetakPopup.open')) return true;
+  if (document.querySelector('#a5Modal.open, #cetakPopup.open, #tanyaPopup.open')) return true;
   return Boolean(document.activeElement?.closest?.('#formSettings'));
 }
 
@@ -2986,6 +3292,7 @@ document.addEventListener('DOMContentLoaded', () => {
       closeGolonganMenu();
       closePermohonanMenu();
       closeLockedResultPopup();
+      tutupTanya?.(false);
     }
   });
   document.getElementById('btnAutoNo')?.addEventListener('click', () => {
@@ -3025,12 +3332,15 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btnCariPeserta')?.addEventListener('click', () => {
     const q = document.getElementById('pengujiCariNo').value.trim().toUpperCase();
     if (!q) return;
-    const found = records.find(
+    const cocok = records.filter(
       (r) =>
         (activeKategoriFilter === 'ALL' || r.kategori === activeKategoriFilter) &&
+        (activePengujiTahap !== 2 || (r.status === 'LULUS' && !getLanjutanTahap2(r))) &&
         (r.noUjian.toUpperCase() === q || r.nama.toUpperCase().includes(q))
     );
-    if (found) bukaFormNilai(found.noUjian);
+    const found = cocok.find((r) => r.noUjian.toUpperCase() === q) || (cocok.length === 1 ? cocok[0] : null);
+    if (found) bukaFormNilai(found.noUjian, activePengujiTahap);
+    else if (cocok.length) showToast(`Ada ${cocok.length} peserta bernama "${q}". Pilih langsung dari daftar antrean.`);
     else showToast(`Peserta "${q}" tidak ditemukan.`);
   });
 
@@ -3046,7 +3356,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btnApproveSimpan')?.addEventListener('click', () => simpanApproval(false));
   document.getElementById('btnApproveCetak')?.addEventListener('click', () => simpanApproval(true));
+  ['change', 'input'].forEach((ev) => document.getElementById('formPenilaianCard')?.addEventListener(ev, simpanDraf));
   document.getElementById('btnBatalNilai')?.addEventListener('click', () => {
+    if (activeRecordNo) tulisDraf(activeRecordNo, activeFormTahap, null);
     document.getElementById('formPenilaianCard').style.display = 'none';
     activeRecordNo = null;
     setFloatingLiveBarVisible(false);
@@ -3109,7 +3421,7 @@ document.addEventListener('DOMContentLoaded', () => {
     saveLocal();
 
     try {
-      const res = await fetch(settings.gasUrl, {
+      const json = await fetchWithTimeout(settings.gasUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
@@ -3120,7 +3432,6 @@ document.addEventListener('DOMContentLoaded', () => {
           newAdminPin
         })
       });
-      const json = await res.json();
       if (json && json.authError) {
         await lockPengujiSession(true);
         showToast('Sesi petugas berakhir. Silakan login PIN kembali.');
@@ -3248,7 +3559,7 @@ document.addEventListener('DOMContentLoaded', () => {
       reloadTimer = setInterval(reloadWhenIdle, 5000);
       reloadWhenIdle();
     });
-    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=39';
+    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=42';
     navigator.serviceWorker.register(swUrl).catch(() => {});
   }
 

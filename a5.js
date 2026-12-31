@@ -61,6 +61,19 @@ function getTahap2Status(rec) {
   return rec.statusTahap2 || 'MENUNGGU';
 }
 
+/** Tahap II peserta ini memakai nomor lain (mis. 123-T2). Diisi server; null bila tidak ada. */
+function getLanjutanTahap2(rec) {
+  return getTahap2Status(rec) === 'MENUNGGU' && !rec.waktuApproveTahap2 ? rec.lanjutanTahap2 || null : null;
+}
+
+/** Hasil Tahap II untuk ditampilkan, termasuk dari nomor lanjutan. Penilaian tetap memakai getTahap2Status. */
+function getHasilTahap2(rec) {
+  const l = getLanjutanTahap2(rec);
+  return l
+    ? { status: l.status, jumlahSalah: l.jumlahKesalahan, waktu: l.waktuApprove, no: l.noUjian }
+    : { status: getTahap2Status(rec), jumlahSalah: (rec.kesalahanTahap2 || []).length, waktu: rec.waktuApproveTahap2, no: '' };
+}
+
 function buildCekUrl(noUjian) {
   let dir = 'https://satpasbwi-sim.github.io/simpro/';
   if (window.location.origin && window.location.origin !== 'null') {
