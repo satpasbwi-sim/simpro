@@ -42,6 +42,7 @@ let authToken = '';
 let pengujiUnlocked = false;
 let activeRecordNo = null;
 let activeKategoriFilter = 'ALL'; // 'ALL' | 'R2' | 'R4'
+let activeAntreanStatusFilter = 'ALL'; // 'ALL' | 'MENUNGGU' | 'ASSESSED'
 let activeMode = 'default';       // 'default' | 'pemohon' | 'penguji' | 'penguji-r2' | 'penguji-r4'
 let deferredInstallPrompt = null;
 let sigPad1 = null;
@@ -199,6 +200,7 @@ function purgeExpiredDailyRecords(notify = false) {
       activeRecordNo = null;
       const formCard = document.getElementById('formPenilaianCard');
       if (formCard) formCard.style.display = 'none';
+      setFloatingLiveBarVisible(false);
     }
     renderAll();
     if (notify) {
@@ -372,6 +374,7 @@ async function lockPengujiSession(silent = false) {
 
   const formCard = document.getElementById('formPenilaianCard');
   if (formCard) formCard.style.display = 'none';
+  setFloatingLiveBarVisible(false);
   const cekOut = document.getElementById('cekHasilOutput');
   if (cekOut) cekOut.innerHTML = '';
 
@@ -672,6 +675,8 @@ function switchTab(tabId) {
     p.classList.toggle('active', p.id === `tab-${tabId}`);
   });
   updateOfficerGatesUI();
+  const showFloat = tabId === 'penguji' && pengujiUnlocked && Boolean(activeRecordNo);
+  setFloatingLiveBarVisible(showFloat);
   if (tabId === 'monitor' && pengujiUnlocked) renderTvBoard();
   if (tabId === 'rekap' && pengujiUnlocked) renderRekap();
   if (tabId === 'penguji' && pengujiUnlocked) renderAntrean();
@@ -1353,6 +1358,13 @@ function renderAdminHistoryMatches(query, matches) {
 }
 
 // -------------------- TAB 3: PENGUJI --------------------
+function setFloatingLiveBarVisible(visible) {
+  const bar = document.getElementById('floatingLiveBar');
+  const shouldShow = Boolean(visible && activeRecordNo);
+  if (bar) bar.classList.toggle('open', shouldShow);
+  document.body.classList.toggle('has-floating-bar', shouldShow);
+}
+
 function renderAntrean() {
   const waitingCount = records.filter(
     (r) =>
@@ -1363,9 +1375,11 @@ function renderAntrean() {
   if (badgeEl) badgeEl.textContent = waitingCount;
 
   const tbody = document.getElementById('tabelAntreanBody');
+  const cardList = document.getElementById('antreanCardList');
   if (!tbody) return;
+
   const query = (document.getElementById('pengujiCariNo')?.value || '').trim().toUpperCase();
-  const list = records.filter((r) => {
+  const baseList = records.filter((r) => {
     const matchKat = activeKategoriFilter === 'ALL' || r.kategori === activeKategoriFilter;
     const matchQuery =
       !query ||
@@ -1374,8 +1388,33 @@ function renderAntrean() {
     return matchKat && matchQuery;
   });
 
+  const cntAll = baseList.length;
+  const cntWait = baseList.filter((r) => r.status === 'MENUNGGU').length;
+  const cntDone = baseList.filter((r) => r.status !== 'MENUNGGU').length;
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  setTxt('chipCntAll', cntAll);
+  setTxt('chipCntWait', cntWait);
+  setTxt('chipCntDone', cntDone);
+
+  const list = baseList.filter((r) => {
+    if (activeAntreanStatusFilter === 'MENUNGGU') return r.status === 'MENUNGGU';
+    if (activeAntreanStatusFilter === 'ASSESSED') return r.status !== 'MENUNGGU';
+    return true;
+  });
+
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:20px;">Belum ada data peserta ${activeKategoriFilter === 'ALL' ? '' : escapeHtml(activeKategoriFilter)} yang cocok.</td></tr>`;
+    const emptyMsg = activeAntreanStatusFilter === 'MENUNGGU'
+      ? 'Tidak ada peserta yang menunggu penilaian.'
+      : activeAntreanStatusFilter === 'ASSESSED'
+      ? 'Belum ada peserta yang selesai dinilai.'
+      : `Belum ada data peserta ${activeKategoriFilter === 'ALL' ? '' : escapeHtml(activeKategoriFilter)} yang cocok.`;
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:20px;">${emptyMsg}</td></tr>`;
+    if (cardList) {
+      cardList.innerHTML = `<div class="examiner-empty-card">${emptyMsg}</div>`;
+    }
     return;
   }
 
@@ -1412,6 +1451,47 @@ function renderAntrean() {
         </tr>`;
     })
     .join('');
+
+  if (cardList) {
+    cardList.innerHTML = list
+      .map((r) => {
+        const info = getGolonganInfo(r.golongan);
+        const statusKey =
+          r.status === 'LULUS'
+            ? 'is-lulus'
+            : r.status === 'TIDAK LULUS'
+            ? 'is-tidak'
+            : r.status === 'TIDAK HADIR'
+            ? 'is-tidak-hadir'
+            : 'is-menunggu';
+        const stBadge =
+          r.status === 'LULUS'
+            ? '<span class="badge badge-lulus">LULUS</span>'
+            : r.status === 'TIDAK LULUS'
+            ? `<span class="badge badge-tidak">TIDAK LULUS (${(r.kesalahan || []).length})</span>`
+            : r.status === 'TIDAK HADIR'
+            ? '<span class="badge badge-tidak-hadir">TIDAK HADIR</span>'
+            : '<span class="badge badge-menunggu">MENUNGGU</span>';
+        const isLockedExaminer = examinerOnly && r.status !== 'MENUNGGU';
+        const cardBtn = isLockedExaminer
+          ? `<button type="button" class="btn btn-locked q-card-btn" data-action="locked-info" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai • Lihat Status</button>`
+          : `<button type="button" class="btn btn-primary q-card-btn" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">${r.status === 'MENUNGGU' ? '✏️ Nilai Peserta' : '📝 Ubah Nilai'}</button>`;
+        return `
+          <article class="q-card ${statusKey}">
+            <div class="q-card-top">
+              <div class="q-card-ids">
+                <span class="q-card-no">${escapeHtml(r.noUjian)}</span>
+                <span class="badge ${r.kategori === 'R2' ? 'badge-r2' : 'badge-r4'}">${escapeHtml(info.nama)}</span>
+              </div>
+              ${stBadge}
+            </div>
+            <div class="q-card-name">${escapeHtml(r.nama)}</div>
+            <div class="q-card-meta">${escapeHtml(r.permohonan)}</div>
+            <div class="q-card-actions">${cardBtn}</div>
+          </article>`;
+      })
+      .join('');
+  }
 }
 
 function openLockedResultPopup(rec, justSaved = false) {
@@ -1517,6 +1597,7 @@ function bukaFormNilai(noUjian) {
 
   renderRubrikChecklist(rec.golongan, !!rec.sertakanRuasJalan, rec.kesalahan || []);
   applyAbsentToggleUI();
+  setFloatingLiveBarVisible(true);
   document.getElementById('formPenilaianCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -1534,6 +1615,21 @@ function applyAbsentToggleUI() {
   updateLiveStatusBanner();
 }
 
+function updateSectionCounters() {
+  document.querySelectorAll('#rubrikContainer .rubrik-section').forEach((secEl) => {
+    const cnt = secEl.querySelectorAll('.chk-kesalahan:checked').length;
+    const pill = secEl.querySelector('.rubrik-sec-counter');
+    if (!pill) return;
+    if (cnt === 0) {
+      pill.className = 'rubrik-sec-counter ok';
+      pill.textContent = '✓ 0 salah';
+    } else {
+      pill.className = 'rubrik-sec-counter fail';
+      pill.textContent = `⚠ ${cnt} salah`;
+    }
+  });
+}
+
 function renderRubrikChecklist(golongan, includeRuasJalan, selectedCodes) {
   const selectedSet = new Set(selectedCodes);
   const sections = getRubrikByGolongan(golongan, includeRuasJalan);
@@ -1544,22 +1640,27 @@ function renderRubrikChecklist(golongan, includeRuasJalan, selectedCodes) {
       (sec) => `
       <div class="rubrik-section">
         <div class="rubrik-header">
-          <h4>${escapeHtml(sec.materi)}</h4>
+          <div class="rubrik-header-row">
+            <h4>${escapeHtml(sec.materi)}</h4>
+            <span class="rubrik-sec-counter ok">✓ 0 salah</span>
+          </div>
           <small>${escapeHtml(sec.acuan)} — ${escapeHtml(sec.ringkasan)}</small>
         </div>
-        ${sec.items
-          .map((item) => {
-            const isChecked = selectedSet.has(item.kode);
-            return `
-              <label class="rubrik-item ${isChecked ? 'checked' : ''}">
-                <input type="checkbox" class="chk-kesalahan" value="${escapeHtml(item.kode)}" ${isChecked ? 'checked' : ''} />
-                <div>
-                  <span class="rubrik-code">${escapeHtml(item.kode)}</span>
-                  <span>${escapeHtml(item.teks)}</span>
-                </div>
-              </label>`;
-          })
-          .join('')}
+        <div class="rubrik-items-wrap">
+          ${sec.items
+            .map((item) => {
+              const isChecked = selectedSet.has(item.kode);
+              return `
+                <label class="rubrik-item ${isChecked ? 'checked' : ''}">
+                  <input type="checkbox" class="chk-kesalahan" value="${escapeHtml(item.kode)}" ${isChecked ? 'checked' : ''} />
+                  <div class="rubrik-item-text">
+                    <span class="rubrik-code">${escapeHtml(item.kode)}</span>
+                    <span>${escapeHtml(item.teks)}</span>
+                  </div>
+                </label>`;
+            })
+            .join('')}
+        </div>
       </div>`
     )
     .join('');
@@ -1567,10 +1668,12 @@ function renderRubrikChecklist(golongan, includeRuasJalan, selectedCodes) {
   container.querySelectorAll('.chk-kesalahan').forEach((chk) => {
     chk.addEventListener('change', () => {
       chk.closest('.rubrik-item').classList.toggle('checked', chk.checked);
+      updateSectionCounters();
       updateLiveStatusBanner();
     });
   });
 
+  updateSectionCounters();
   updateLiveStatusBanner();
 }
 
@@ -1584,11 +1687,22 @@ function updateLiveStatusBanner() {
   const box = document.getElementById('liveStatusBox');
   const txt = document.getElementById('liveStatusText');
   const det = document.getElementById('liveStatusDetail');
+  const floatPill = document.getElementById('floatingLiveStatus');
+  const floatSub = document.getElementById('floatingLiveSub');
+  const activeRec = activeRecordNo ? records.find((r) => r.noUjian === activeRecordNo) : null;
+
+  if (floatSub) {
+    floatSub.textContent = activeRec ? `${activeRec.noUjian} • ${activeRec.nama}` : '-';
+  }
 
   if (isAbsent) {
     box.className = 'live-status-box tidak-hadir';
     txt.textContent = '⚪ TIDAK HADIR — Mengundurkan Diri / Tidak Memenuhi Panggilan';
     det.textContent = 'Status peserta akan dicatat TIDAK HADIR pada database Google Sheets.';
+    if (floatPill) {
+      floatPill.className = 'floating-live-pill tidak-hadir';
+      floatPill.textContent = '⚪ TIDAK HADIR';
+    }
     return;
   }
 
@@ -1596,11 +1710,19 @@ function updateLiveStatusBanner() {
     box.className = 'live-status-box lulus';
     txt.textContent = '✅ LULUS — 0 Kesalahan';
     det.textContent = 'Memenuhi kriteria kelulusan (tanpa pelanggaran pada setiap materi).';
+    if (floatPill) {
+      floatPill.className = 'floating-live-pill lulus';
+      floatPill.textContent = '✅ LULUS • 0 Salah';
+    }
   } else {
     box.className = 'live-status-box tidak';
     txt.textContent = `❌ TIDAK LULUS — ${checked.length} Kesalahan`;
     const batas = hitungBatasUjianUlang(new Date().toISOString());
     det.textContent = `Kode: ${checked.join(', ')} • Estimasi Batas Ujian Ulang (14 HK): ${formatDateID(batas)}`;
+    if (floatPill) {
+      floatPill.className = 'floating-live-pill tidak';
+      floatPill.textContent = `❌ TIDAK LULUS • ${checked.length} Salah`;
+    }
   }
 }
 
@@ -1688,6 +1810,7 @@ async function simpanApproval(andPrint = false) {
     const formCard = document.getElementById('formPenilaianCard');
     if (formCard) formCard.style.display = 'none';
     activeRecordNo = null;
+    setFloatingLiveBarVisible(false);
     showToast(`Hasil ${updated.noUjian} (${updated.status}) telah di-approve, disimpan, & terkunci!`);
     openLockedResultPopup(updated, true);
     return;
@@ -1987,10 +2110,15 @@ function cetakMassalA5() {
 }
 
 function renderRekap() {
-  const total = records.length;
-  const lulus = records.filter((r) => r.status === 'LULUS').length;
-  const tidak = records.filter((r) => r.status === 'TIDAK LULUS').length;
-  const menunggu = records.filter((r) => r.status === 'MENUNGGU').length;
+  const examinerOnly = isExaminerOnlyMode();
+  const rekapSource = examinerOnly && activeKategoriFilter !== 'ALL'
+    ? records.filter((r) => r.kategori === activeKategoriFilter)
+    : records;
+
+  const total = rekapSource.length;
+  const lulus = rekapSource.filter((r) => r.status === 'LULUS').length;
+  const tidak = rekapSource.filter((r) => r.status === 'TIDAK LULUS').length;
+  const menunggu = rekapSource.filter((r) => r.status === 'MENUNGGU').length;
 
   document.getElementById('statTotal').textContent = total;
   document.getElementById('statLulus').textContent = lulus;
@@ -1999,7 +2127,7 @@ function renderRekap() {
   updateBatchCountBadge();
 
   const freq = {};
-  for (const r of records) {
+  for (const r of rekapSource) {
     for (const k of r.kesalahan || []) {
       freq[k] = (freq[k] || 0) + 1;
     }
@@ -2025,43 +2153,89 @@ function renderRekap() {
   }
 
   const tbody = document.getElementById('tabelRekapBody');
-  const examinerOnly = isExaminerOnlyMode();
-  tbody.innerHTML = records.length === 0
-    ? `<tr><td colspan="7" style="text-align:center; color:var(--muted); padding:20px;">Belum ada data sesi aktif.</td></tr>`
-    : records
-        .map((r) => {
-          const info = getGolonganInfo(r.golongan);
-          const stBadge =
-            r.status === 'LULUS'
-              ? '<span class="badge badge-lulus">LULUS</span>'
-              : r.status === 'TIDAK LULUS'
-              ? '<span class="badge badge-tidak">TIDAK LULUS</span>'
-              : r.status === 'TIDAK HADIR'
-              ? '<span class="badge badge-tidak-hadir">TIDAK HADIR</span>'
-              : '<span class="badge badge-menunggu">MENUNGGU</span>';
-          const canPrint = !examinerOnly && (r.status === 'LULUS' || r.status === 'TIDAK LULUS');
-          const actionBtn = examinerOnly
-            ? (r.status === 'MENUNGGU'
-                ? `<button type="button" class="btn btn-outline btn-sm" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">✏️ Nilai</button>`
-                : `<button type="button" class="btn btn-locked btn-sm" data-action="locked-info" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai</button>`)
-            : `<button type="button" class="btn btn-outline btn-sm" data-action="cek-hasil" data-no="${escapeHtml(r.noUjian)}">👁️ Detail</button>`;
-          return `
-            <tr>
-              <td><strong>${escapeHtml(r.noUjian)}</strong></td>
-              <td>${escapeHtml(r.nama)}</td>
-              <td>${escapeHtml(info.nama)} (${escapeHtml(r.kategori)})</td>
-              <td>${stBadge}</td>
-              <td>${(r.kesalahan || []).length}</td>
-              <td style="font-size:0.8rem;">${escapeHtml(r.penguji1Nama || '-')}</td>
-              <td>
-                <div class="btn-group">
-                  ${actionBtn}
-                  ${canPrint ? `<button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-no="${escapeHtml(r.noUjian)}">🖨️ A5</button>` : ''}
-                </div>
-              </td>
-            </tr>`;
-        })
-        .join('');
+  const rekapCards = document.getElementById('rekapCardList');
+  if (rekapSource.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--muted); padding:20px;">Belum ada data sesi aktif.</td></tr>`;
+    if (rekapCards) {
+      rekapCards.innerHTML = `<div class="examiner-empty-card">Belum ada data sesi aktif.</div>`;
+    }
+    return;
+  }
+
+  tbody.innerHTML = rekapSource
+    .map((r) => {
+      const info = getGolonganInfo(r.golongan);
+      const stBadge =
+        r.status === 'LULUS'
+          ? '<span class="badge badge-lulus">LULUS</span>'
+          : r.status === 'TIDAK LULUS'
+          ? '<span class="badge badge-tidak">TIDAK LULUS</span>'
+          : r.status === 'TIDAK HADIR'
+          ? '<span class="badge badge-tidak-hadir">TIDAK HADIR</span>'
+          : '<span class="badge badge-menunggu">MENUNGGU</span>';
+      const canPrint = !examinerOnly && (r.status === 'LULUS' || r.status === 'TIDAK LULUS');
+      const actionBtn = examinerOnly
+        ? (r.status === 'MENUNGGU'
+            ? `<button type="button" class="btn btn-outline btn-sm" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">✏️ Nilai</button>`
+            : `<button type="button" class="btn btn-locked btn-sm" data-action="locked-info" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai</button>`)
+        : `<button type="button" class="btn btn-outline btn-sm" data-action="cek-hasil" data-no="${escapeHtml(r.noUjian)}">👁️ Detail</button>`;
+      return `
+        <tr>
+          <td><strong>${escapeHtml(r.noUjian)}</strong></td>
+          <td>${escapeHtml(r.nama)}</td>
+          <td>${escapeHtml(info.nama)} (${escapeHtml(r.kategori)})</td>
+          <td>${stBadge}</td>
+          <td>${(r.kesalahan || []).length}</td>
+          <td style="font-size:0.8rem;">${escapeHtml(r.penguji1Nama || '-')}</td>
+          <td>
+            <div class="btn-group">
+              ${actionBtn}
+              ${canPrint ? `<button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-no="${escapeHtml(r.noUjian)}">🖨️ A5</button>` : ''}
+            </div>
+          </td>
+        </tr>`;
+    })
+    .join('');
+
+  if (rekapCards) {
+    rekapCards.innerHTML = rekapSource
+      .map((r) => {
+        const info = getGolonganInfo(r.golongan);
+        const statusKey =
+          r.status === 'LULUS'
+            ? 'is-lulus'
+            : r.status === 'TIDAK LULUS'
+            ? 'is-tidak'
+            : r.status === 'TIDAK HADIR'
+            ? 'is-tidak-hadir'
+            : 'is-menunggu';
+        const stBadge =
+          r.status === 'LULUS'
+            ? '<span class="badge badge-lulus">LULUS</span>'
+            : r.status === 'TIDAK LULUS'
+            ? `<span class="badge badge-tidak">TIDAK LULUS (${(r.kesalahan || []).length})</span>`
+            : r.status === 'TIDAK HADIR'
+            ? '<span class="badge badge-tidak-hadir">TIDAK HADIR</span>'
+            : '<span class="badge badge-menunggu">MENUNGGU</span>';
+        const cardBtn = r.status === 'MENUNGGU'
+          ? `<button type="button" class="btn btn-primary q-card-btn" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">✏️ Nilai Peserta</button>`
+          : `<button type="button" class="btn btn-locked q-card-btn" data-action="locked-info" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai • Lihat Status</button>`;
+        return `
+          <article class="q-card ${statusKey}">
+            <div class="q-card-top">
+              <div class="q-card-ids">
+                <span class="q-card-no">${escapeHtml(r.noUjian)}</span>
+                <span class="badge ${r.kategori === 'R2' ? 'badge-r2' : 'badge-r4'}">${escapeHtml(info.nama)}</span>
+              </div>
+              ${stBadge}
+            </div>
+            <div class="q-card-name">${escapeHtml(r.nama)}</div>
+            <div class="q-card-meta">Kesalahan: <strong>${(r.kesalahan || []).length}</strong> • Penguji: ${escapeHtml(r.penguji1Nama || '-')}</div>
+            <div class="q-card-actions">${cardBtn}</div>
+          </article>`;
+      })
+      .join('');
+  }
 }
 
 function exportCsv() {
@@ -2229,6 +2403,23 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('click', () => setKategoriFilter(btn.dataset.kat));
   });
 
+  // Status filter chips (Semua / Menunggu / Sudah Dinilai)
+  document.querySelectorAll('#antreanStatusChips .status-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeAntreanStatusFilter = btn.dataset.st || 'ALL';
+      document.querySelectorAll('#antreanStatusChips .status-chip').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      renderAntrean();
+    });
+  });
+
+  // Floating live bar jump to approval
+  document.getElementById('btnJumpApproval')?.addEventListener('click', () => {
+    const target = document.getElementById('approvalSectionCard') || document.getElementById('liveStatusBox');
+    target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
   // Pemohon events
   document.getElementById('regGolongan')?.addEventListener('change', updateGuidePreview);
   document.getElementById('regGolonganBtn')?.addEventListener('click', () => {
@@ -2317,6 +2508,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btnBatalNilai')?.addEventListener('click', () => {
     document.getElementById('formPenilaianCard').style.display = 'none';
     activeRecordNo = null;
+    setFloatingLiveBarVisible(false);
   });
   document.getElementById('btnRefreshSync')?.addEventListener('click', () => syncPullAll(false));
 
@@ -2423,6 +2615,7 @@ document.addEventListener('DOMContentLoaded', () => {
       activeRecordNo = null;
       const formCard = document.getElementById('formPenilaianCard');
       if (formCard) formCard.style.display = 'none';
+      setFloatingLiveBarVisible(false);
       saveLocal();
       renderAll();
       showToast('Tampilan data lokal dikosongkan. Data lama tidak akan muncul kembali.');
@@ -2454,7 +2647,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    navigator.serviceWorker.register('./sw.js?v=26').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=27').catch(() => {});
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {

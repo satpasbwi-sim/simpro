@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=26" />
+  <link rel="stylesheet" href="./styles.css?v=27" />
 </head>
 <body>
   <!-- TOPBAR -->
@@ -224,12 +224,18 @@
             </div>
           </div>
 
-          <div class="input-row" style="margin:10px 0 14px; max-width:560px;">
+          <div class="input-row" style="margin:10px 0 12px; max-width:560px;">
             <input type="text" id="pengujiCariNo" placeholder="Ketik No. Ujian atau Nama Peserta..." />
             <button class="btn btn-primary" id="btnCariPeserta">Pilih Peserta</button>
           </div>
 
-          <div class="table-wrap">
+          <div class="status-filter-chips" id="antreanStatusChips" role="tablist" aria-label="Filter Status Antrean">
+            <button type="button" class="status-chip active" data-st="ALL">Semua <span class="chip-cnt" id="chipCntAll">0</span></button>
+            <button type="button" class="status-chip" data-st="MENUNGGU">Menunggu <span class="chip-cnt" id="chipCntWait">0</span></button>
+            <button type="button" class="status-chip" data-st="ASSESSED">Sudah Dinilai <span class="chip-cnt" id="chipCntDone">0</span></button>
+          </div>
+
+          <div class="table-wrap queue-table-wrap">
             <table>
               <thead>
                 <tr>
@@ -244,6 +250,7 @@
               <tbody id="tabelAntreanBody"></tbody>
             </table>
           </div>
+          <div class="examiner-card-list" id="antreanCardList"></div>
         </div>
 
         <!-- Form Penilaian Aktif -->
@@ -286,7 +293,7 @@
           </div>
 
           <!-- Approval & Pengesahan Penguji -->
-          <div class="card" style="background:#f8fafc; box-shadow:none; margin-top:14px;">
+          <div class="card" id="approvalSectionCard" style="background:#f8fafc; box-shadow:none; margin-top:14px;">
             <div class="card-title" style="font-size:0.95rem;" id="approvalBlockTitle">✍️ Approval &amp; Pengesahan Penguji Praktik</div>
             <div class="grid-2" style="margin-top:10px;">
               <div>
@@ -499,7 +506,7 @@
             <button class="btn btn-danger btn-sm" id="btnResetData">🗑️ Kosongkan Cache Lokal</button>
           </div>
         </div>
-        <div class="table-wrap" style="margin-top:10px;">
+        <div class="table-wrap queue-table-wrap" style="margin-top:10px;">
           <table>
             <thead>
               <tr>
@@ -515,6 +522,7 @@
             <tbody id="tabelRekapBody"></tbody>
           </table>
         </div>
+        <div class="examiner-card-list" id="rekapCardList" style="margin-top:10px;"></div>
       </div>
       </div>
     </section>
@@ -605,11 +613,22 @@
     </div>
   </div>
 
+  <!-- FLOATING LIVE STATUS BAR SAAT MENILAI (SIMPRO R2 & R4) -->
+  <div class="floating-live-bar no-print" id="floatingLiveBar" aria-live="polite">
+    <div class="floating-live-inner">
+      <div class="floating-live-info">
+        <span class="floating-live-pill lulus" id="floatingLiveStatus">✅ LULUS • 0 Salah</span>
+        <small class="floating-live-sub" id="floatingLiveSub">-</small>
+      </div>
+      <button type="button" class="btn btn-gold btn-sm floating-jump-btn" id="btnJumpApproval">Ke Approval ↓</button>
+    </div>
+  </div>
+
   <div class="toast no-print" id="toast"></div>
 
   <script>window.APP_PRESET = { mode: "penguji-r4", kategori: "R4" };</script>
-  <script src="./qr.js?v=26"></script>
-  <script src="./rubrik.js?v=26"></script>
-  <script src="./app.js?v=26"></script>
+  <script src="./qr.js?v=27"></script>
+  <script src="./rubrik.js?v=27"></script>
+  <script src="./app.js?v=27"></script>
 </body>
 </html>
