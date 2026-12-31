@@ -15,6 +15,8 @@ const SHEET_DATA = 'Data Uji Praktik';
 const SHEET_DATA_ALT = 'Data_Uji_Praktik';
 const SHEET_CETAK_R2 = 'Cetak A5 R2';
 const SHEET_CETAK_R4 = 'Cetak A5 R4';
+const SHEET_CETAK_T2_R2 = 'Cetak A5 Tahap II R2';
+const SHEET_CETAK_T2_R4 = 'Cetak A5 Tahap II R4';
 const SHEET_LOG = 'Log Perubahan';
 const SHEET_LIBUR = 'Hari Libur';
 
@@ -72,7 +74,15 @@ const HEADERS = [
   'NRP Penguji II',
   'Waktu Approve',
   'Batas Ujian Ulang 14 HK',
-  'Kode Verifikasi'
+  'Kode Verifikasi',
+  'Status Tahap II',
+  'Jumlah Kesalahan Tahap II',
+  'Kode Kesalahan Tahap II',
+  'Catatan Tahap II',
+  'Penguji Tahap II',
+  'NRP Penguji Tahap II',
+  'Waktu Approve Tahap II',
+  'Batas Ujian Ulang Tahap II (14 HK)'
 ];
 
 const NO_UJIAN_REGEX = /^[A-Z0-9][A-Z0-9._-]{0,29}$/;
@@ -175,7 +185,15 @@ function buildColumnMap_(headerRow) {
     waktuApprove: pick(['waktu_approve'], 16),
     batasUlang: pick(['batas_ujian_ulang_14_hk', 'batas_ujian_ulang_14hk'], 17),
     kodeVerifikasi: pick(['kode_verifikasi'], 18),
-    totalCols: Math.max(headerRow.length, 19)
+    statusTahap2: pick(['status_tahap_ii', 'status_tahap_2'], 19),
+    jumlahKesalahanTahap2: pick(['jumlah_kesalahan_tahap_ii', 'jumlah_kesalahan_tahap_2'], 20),
+    kodeKesalahanTahap2: pick(['kode_kesalahan_tahap_ii', 'kode_kesalahan_tahap_2'], 21),
+    catatanTahap2: pick(['catatan_tahap_ii', 'catatan_tahap_2'], 22),
+    pengujiTahap2Nama: pick(['penguji_tahap_ii', 'penguji_tahap_2'], 23),
+    pengujiTahap2Nrp: pick(['nrp_penguji_tahap_ii', 'nrp_penguji_tahap_2'], 24),
+    waktuApproveTahap2: pick(['waktu_approve_tahap_ii', 'waktu_approve_tahap_2'], 25),
+    batasUlangTahap2: pick(['batas_ujian_ulang_tahap_ii_14_hk', 'batas_ujian_ulang_tahap_2_14_hk'], 26),
+    totalCols: Math.max(headerRow.length, 27)
   };
 }
 
@@ -356,9 +374,14 @@ function hitung14HariKerja_(ss, isoStr) {
 /**
  * Jangan pernah memanggil sh.clear() agar format/rumus kustom Satpas tidak pernah terhapus!
  */
-function ensurePrintSheet_(ss, kategori) {
+function ensurePrintSheet_(ss, kategori, tahap) {
   const isR2 = kategori === 'R2';
-  const name = isR2 ? SHEET_CETAK_R2 : SHEET_CETAK_R4;
+  let name;
+  if (Number(tahap) === 2) {
+    name = isR2 ? SHEET_CETAK_T2_R2 : SHEET_CETAK_T2_R4;
+  } else {
+    name = isR2 ? SHEET_CETAK_R2 : SHEET_CETAK_R4;
+  }
   const sh = ss.getSheetByName(name);
   if (sh) return sh;
   return ss.insertSheet(name);
@@ -374,12 +397,13 @@ function findRowByText_(values, colIdx, prefix) {
 }
 
 function populatePrintSheet_(ss, rec) {
+  const isT2 = Number(rec.tahap) === 2;
   const isR2 = String(rec.kategori || '').toUpperCase() === 'R2';
-  const sh = ensurePrintSheet_(ss, isR2 ? 'R2' : 'R4');
+  const sh = ensurePrintSheet_(ss, isR2 ? 'R2' : 'R4', isT2 ? 2 : 1);
   const maxRows = Math.max(Math.min(sh.getLastRow(), 20), 10);
   const allVals = sh.getRange(1, 1, maxRows, 5).getValues();
   const rNoUjian = findRowByText_(allVals, 0, 'No. Ujian');
-  const rowMeta = rNoUjian > 0 ? rNoUjian : (isR2 ? 7 : 8);
+  const rowMeta = rNoUjian > 0 ? rNoUjian : 7;
 
   sh.getRange(rowMeta, 3).setValue(safeTextCell_(rec.noUjian || '', true));
   SpreadsheetApp.flush();
@@ -389,6 +413,7 @@ function populatePrintSheet_(ss, rec) {
   return {
     sheetName: sh.getName(),
     gid: gid,
+    tahap: isT2 ? 2 : 1,
     sheetTabUrl: 'https://docs.google.com/spreadsheets/d/' + ssId + '/edit#gid=' + gid,
     pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/' + ssId + '/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=' + gid
   };
@@ -396,14 +421,21 @@ function populatePrintSheet_(ss, rec) {
 
 function getPrintLinks_(ss) {
   const ssId = ss.getId();
-  const shR2 = ensurePrintSheet_(ss, 'R2');
-  const shR4 = ensurePrintSheet_(ss, 'R4');
+  const shR2 = ensurePrintSheet_(ss, 'R2', 1);
+  const shR4 = ensurePrintSheet_(ss, 'R4', 1);
+  const shT2R2 = ensurePrintSheet_(ss, 'R2', 2);
+  const shT2R4 = ensurePrintSheet_(ss, 'R4', 2);
   const mk = (gid) => ({
     gid: gid,
     sheetTabUrl: 'https://docs.google.com/spreadsheets/d/' + ssId + '/edit#gid=' + gid,
     pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/' + ssId + '/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=' + gid
   });
-  return { R2: mk(shR2.getSheetId()), R4: mk(shR4.getSheetId()) };
+  return {
+    R2: mk(shR2.getSheetId()),
+    R4: mk(shR4.getSheetId()),
+    T2_R2: mk(shT2R2.getSheetId()),
+    T2_R4: mk(shT2R4.getSheetId())
+  };
 }
 
 function getOrCreateDataSheet_(ss) {
@@ -455,14 +487,14 @@ function appendAuditLog_(ss, entry) {
 }
 
 function resetCetakHarian_(ss) {
-  const sheets = [SHEET_CETAK_R2, SHEET_CETAK_R4];
+  const sheets = [SHEET_CETAK_R2, SHEET_CETAK_R4, SHEET_CETAK_T2_R2, SHEET_CETAK_T2_R4];
   for (let i = 0; i < sheets.length; i++) {
     const sh = ss.getSheetByName(sheets[i]);
     if (!sh) continue;
     const maxRows = Math.max(Math.min(sh.getLastRow(), 20), 10);
     const vals = sh.getRange(1, 1, maxRows, 5).getValues();
     const rNo = findRowByText_(vals, 0, 'No. Ujian');
-    const rowMeta = rNo > 0 ? rNo : (i === 0 ? 7 : 8);
+    const rowMeta = rNo > 0 ? rNo : 7;
     sh.getRange(rowMeta, 3).clearContent();
   }
 }
@@ -480,9 +512,14 @@ function autoResetPrintSheetsIfNewDay_(ss) {
 function rowToRecord_(r, colMap, stripPii) {
   const rawWaktuDaftar = r[colMap.waktuDaftar];
   const rawWaktuApprove = r[colMap.waktuApprove];
+  const rawWaktuApproveT2 = r[colMap.waktuApproveTahap2];
   const waktuDaftarIso = rawWaktuDaftar ? formatWibIso_(rawWaktuDaftar) : '';
   const waktuApproveIso = rawWaktuApprove ? formatWibIso_(rawWaktuApprove) : '';
+  const waktuApproveT2Iso = rawWaktuApproveT2 ? formatWibIso_(rawWaktuApproveT2) : '';
   const rawKode = String(r[colMap.kodeKesalahan] || '').trim();
+  const rawKodeT2 = String(r[colMap.kodeKesalahanTahap2] || '').trim();
+  const statusT1 = String(r[colMap.status] || 'MENUNGGU').trim();
+  const rawStatusT2 = String(r[colMap.statusTahap2] || '').trim();
   const rec = {
     noUjian: String(r[colMap.noUjian] || '').trim(),
     nama: String(r[colMap.nama] || '').trim(),
@@ -491,7 +528,7 @@ function rowToRecord_(r, colMap, stripPii) {
     permohonan: String(r[colMap.permohonan] || 'SIM Baru').trim(),
     hp: stripPii ? '' : normalizePhone_(r[colMap.hp] || ''),
     waktuDaftar: waktuDaftarIso,
-    status: String(r[colMap.status] || 'MENUNGGU').trim(),
+    status: statusT1,
     kesalahan: rawKode ? rawKode.split(',').map((s) => s.trim()).filter(Boolean) : [],
     sertakanRuasJalan: String(r[colMap.ruasJalan] || '').toUpperCase() === 'YA',
     catatan: String(r[colMap.catatan] || '').trim(),
@@ -501,7 +538,14 @@ function rowToRecord_(r, colMap, stripPii) {
     penguji2Nrp: '',
     waktuApprove: waktuApproveIso,
     batasUjianUlang: String(r[colMap.batasUlang] || '').trim(),
-    kodeVerifikasi: String(r[colMap.kodeVerifikasi] || '').trim()
+    kodeVerifikasi: String(r[colMap.kodeVerifikasi] || '').trim(),
+    statusTahap2: rawStatusT2 || (statusT1 === 'LULUS' ? 'MENUNGGU' : ''),
+    kesalahanTahap2: rawKodeT2 ? rawKodeT2.split(',').map((s) => s.trim()).filter(Boolean) : [],
+    catatanTahap2: String(r[colMap.catatanTahap2] || '').trim(),
+    pengujiTahap2Nama: String(r[colMap.pengujiTahap2Nama] || '').trim(),
+    pengujiTahap2Nrp: stripPii ? '' : String(r[colMap.pengujiTahap2Nrp] || '').trim(),
+    waktuApproveTahap2: waktuApproveT2Iso,
+    batasUjianUlangTahap2: String(r[colMap.batasUlangTahap2] || '').trim()
   };
   return rec;
 }
@@ -594,7 +638,7 @@ function doGet(e) {
       }
 
       const activeRecords = allRecords.filter((rec) => {
-        const refIso = rec.waktuApprove || rec.waktuDaftar;
+        const refIso = rec.waktuApproveTahap2 || rec.waktuApprove || rec.waktuDaftar;
         const ts = refIso ? new Date(refIso).getTime() : 0;
         return ts >= cutoffMs;
       });
@@ -663,7 +707,7 @@ function doPost(e) {
             for (let i = 1; i < values.length; i++) {
               if (!String(values[i][colMap.noUjian] || '').trim()) continue;
               const rec = rowToRecord_(values[i], colMap, false);
-              const refIso = rec.waktuApprove || rec.waktuDaftar;
+              const refIso = rec.waktuApproveTahap2 || rec.waktuApprove || rec.waktuDaftar;
               const ts = refIso ? new Date(refIso).getTime() : 0;
               if (ts >= cutoffMs) activeRecords.push(rec);
             }
@@ -892,6 +936,9 @@ function doPost(e) {
       rowData[colMap.waktuApprove] = safeTextCell_(waktuApproveWib, true);
       rowData[colMap.batasUlang] = safeTextCell_(batasUlang, true);
       rowData[colMap.kodeVerifikasi] = safeTextCell_(kodeVerifikasi, true);
+      if (finalStatus === 'LULUS' && !String(rowData[colMap.statusTahap2] || '').trim()) {
+        rowData[colMap.statusTahap2] = 'MENUNGGU';
+      }
 
       if (rowIdx > 0) {
         sh.getRange(rowIdx, 1, 1, rowData.length).setValues([rowData]);
@@ -901,16 +948,113 @@ function doPost(e) {
 
       let printInfo = null;
       if (finalStatus === 'LULUS' || finalStatus === 'TIDAK LULUS' || body.preparePrint) {
-        printInfo = populatePrintSheet_(ss, { noUjian: targetNo, kategori: kategori });
+        printInfo = populatePrintSheet_(ss, { noUjian: targetNo, kategori: kategori, tahap: 1 });
       }
 
       return jsonOut_({
         ok: true,
         noUjian: targetNo,
         status: finalStatus,
+        statusTahap2: String(rowData[colMap.statusTahap2] || ''),
         waktuApprove: waktuApproveWib,
         batasUjianUlang: batasUlang,
         kodeVerifikasi: kodeVerifikasi,
+        printInfo: printInfo
+      });
+    }
+
+    // 5B. PENILAIAN & APPROVAL UJIAN TAHAP II — RUAS JALAN TERTENTU (WAJIB token petugas & LULUS Tahap I!)
+    if (action === 'assessTahap2') {
+      const token = String(body.token || '').trim();
+      if (!isValidToken_(token)) {
+        return jsonOut_({ ok: false, authError: true, error: 'Sesi petugas tidak valid atau telah dikunci. Silakan masukkan PIN petugas.' });
+      }
+      const rec = body.record || {};
+      const targetNo = String(rec.noUjian || '').trim().toUpperCase();
+      if (!targetNo || !NO_UJIAN_REGEX.test(targetNo)) {
+        return jsonOut_({ ok: false, error: 'Nomor Ujian tidak valid.' });
+      }
+
+      const values = sh.getDataRange().getValues();
+      const colMap = buildColumnMap_(values[0]);
+      let rowIdx = -1;
+      let prevRow = null;
+      for (let i = 1; i < values.length; i++) {
+        if (String(values[i][colMap.noUjian] || '').trim().toUpperCase() === targetNo) {
+          rowIdx = i + 1;
+          prevRow = values[i];
+          break;
+        }
+      }
+      if (!prevRow || rowIdx < 2) {
+        return jsonOut_({ ok: false, error: 'Data peserta ' + targetNo + ' tidak ditemukan di Google Sheets.' });
+      }
+      const statusT1 = String(prevRow[colMap.status] || '').trim().toUpperCase();
+      if (statusT1 !== 'LULUS') {
+        return jsonOut_({ ok: false, error: 'Peserta ' + targetNo + ' belum LULUS Ujian Tahap I sehingga belum dapat dinilai pada Tahap II.' });
+      }
+
+      const rawKesalahanT2 = Array.isArray(rec.kesalahanTahap2)
+        ? rec.kesalahanTahap2.map((c) => String(c || '').trim().toUpperCase()).filter((c) => /^RJ-\d{2}$/.test(c))
+        : [];
+      const reqStatusT2 = String(rec.statusTahap2 || '').trim().toUpperCase();
+      let finalStatusT2;
+      let finalKesalahanT2;
+      if (reqStatusT2 === 'TIDAK HADIR') {
+        finalStatusT2 = 'TIDAK HADIR';
+        finalKesalahanT2 = [];
+      } else {
+        finalKesalahanT2 = rawKesalahanT2;
+        finalStatusT2 = finalKesalahanT2.length === 0 ? 'LULUS' : 'TIDAK LULUS';
+      }
+
+      const waktuApproveT2Wib = formatWibIso_(new Date());
+      const batasUlangT2 = finalStatusT2 === 'TIDAK LULUS' ? hitung14HariKerja_(ss, waktuApproveT2Wib) : '';
+      const pengujiT2Nama = String(rec.pengujiTahap2Nama || '').trim().slice(0, 100);
+      const pengujiT2Nrp = String(rec.pengujiTahap2Nrp || '').trim().slice(0, 30);
+      const catatanT2 = String(rec.catatanTahap2 || '').trim().slice(0, 500);
+      const nama = String(prevRow[colMap.nama] || '').trim().toUpperCase();
+      const kategori = String(prevRow[colMap.kategori] || 'R2').trim().toUpperCase();
+
+      const oldStatusT2 = String(prevRow[colMap.statusTahap2] || '').trim();
+      const oldKesalahanT2 = String(prevRow[colMap.kodeKesalahanTahap2] || '').trim();
+      if (oldStatusT2 && oldStatusT2 !== 'MENUNGGU') {
+        appendAuditLog_(ss, {
+          noUjian: targetNo,
+          nama: nama,
+          oldStatus: 'T2:' + oldStatusT2,
+          newStatus: 'T2:' + finalStatusT2,
+          oldKesalahan: oldKesalahanT2,
+          newKesalahan: finalKesalahanT2.join(', '),
+          penguji: pengujiT2Nama,
+          catatan: '[Tahap II] ' + catatanT2
+        });
+      }
+
+      const rowData = prevRow.slice();
+      while (rowData.length < colMap.totalCols) rowData.push('');
+      rowData[colMap.statusTahap2] = finalStatusT2;
+      rowData[colMap.jumlahKesalahanTahap2] = finalKesalahanT2.length;
+      rowData[colMap.kodeKesalahanTahap2] = safeTextCell_(finalKesalahanT2.join(', '), false);
+      rowData[colMap.catatanTahap2] = safeTextCell_(catatanT2, false);
+      rowData[colMap.pengujiTahap2Nama] = safeTextCell_(pengujiT2Nama, false);
+      rowData[colMap.pengujiTahap2Nrp] = safeTextCell_(pengujiT2Nrp, true);
+      rowData[colMap.waktuApproveTahap2] = safeTextCell_(waktuApproveT2Wib, true);
+      rowData[colMap.batasUlangTahap2] = safeTextCell_(batasUlangT2, true);
+
+      sh.getRange(rowIdx, 1, 1, rowData.length).setValues([rowData]);
+
+      let printInfo = null;
+      if (finalStatusT2 === 'LULUS' || finalStatusT2 === 'TIDAK LULUS' || body.preparePrint) {
+        printInfo = populatePrintSheet_(ss, { noUjian: targetNo, kategori: kategori, tahap: 2 });
+      }
+
+      return jsonOut_({
+        ok: true,
+        noUjian: targetNo,
+        statusTahap2: finalStatusT2,
+        waktuApproveTahap2: waktuApproveT2Wib,
+        batasUjianUlangTahap2: batasUlangT2,
         printInfo: printInfo
       });
     }
@@ -923,10 +1067,11 @@ function doPost(e) {
       }
       const targetNo = String(body.noUjian || '').trim().toUpperCase();
       const kategori = String(body.kategori || 'R2').trim().toUpperCase() === 'R4' ? 'R4' : 'R2';
+      const tahap = Number(body.tahap) === 2 ? 2 : 1;
       if (!targetNo || !NO_UJIAN_REGEX.test(targetNo)) {
         return jsonOut_({ ok: false, error: 'Nomor Ujian tidak valid.' });
       }
-      const printInfo = populatePrintSheet_(ss, { noUjian: targetNo, kategori: kategori });
+      const printInfo = populatePrintSheet_(ss, { noUjian: targetNo, kategori: kategori, tahap: tahap });
       return jsonOut_({ ok: true, printInfo: printInfo });
     }
 

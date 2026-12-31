@@ -982,6 +982,84 @@ body.mode-examiner .form-nilai-actions .btn {
   color: #fff;
 }
 
+/* Tahap I / Tahap II Switcher (Penilaian Penguji R2, R4 & Admin) */
+.tahap-switcher {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 5px;
+  background: #eef3f9;
+  border: 1.5px solid #d5dfec;
+  border-radius: 13px;
+  margin: 10px 0 12px;
+  max-width: 560px;
+}
+
+.tahap-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 800;
+  padding: 9px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.tahap-btn:hover {
+  color: var(--navy);
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.tahap-btn.active {
+  background: var(--accent-active);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(11, 37, 69, 0.2);
+}
+
+.tahap-cnt {
+  background: rgba(11, 37, 69, 0.12);
+  color: var(--navy);
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.tahap-btn.active .tahap-cnt {
+  background: var(--gold);
+  color: var(--navy);
+}
+
+@media screen and (max-width: 560px) {
+  .tahap-switcher {
+    max-width: 100%;
+    gap: 5px;
+    padding: 4px;
+  }
+
+  .tahap-btn {
+    font-size: 0.76rem;
+    padding: 8px 6px;
+    gap: 5px;
+  }
+
+  .status-stepper-4 .step-item {
+    min-width: 48px;
+  }
+
+  .status-stepper-4 .step-label {
+    font-size: 0.63rem;
+  }
+}
+
 /* Status Filter Chips (Semua / Menunggu / Sudah Dinilai) */
 .status-filter-chips {
   display: flex;

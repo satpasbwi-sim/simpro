@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=30" />
+  <link rel="stylesheet" href="./styles.css?v=32" />
 </head>
 <body>
   <!-- TOPBAR -->
@@ -208,6 +208,23 @@
               <ul class="guide-list" id="guidePencerahanList"></ul>
             </div>
           </details>
+
+          <details class="guide-accordion">
+            <summary class="guide-acc-head">
+              <span class="guide-acc-title">
+                <svg class="guide-acc-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"></path><polyline points="14 7 21 7 21 14"></polyline></svg>
+                <span>Ujian Tahap II · Ruas Jalan Tertentu</span>
+              </span>
+              <span class="guide-acc-meta">
+                <span class="guide-acc-pill" id="guideTahap2Count">11 Indikator</span>
+                <span class="guide-acc-chevron" aria-hidden="true">▾</span>
+              </span>
+            </summary>
+            <div class="guide-acc-body">
+              <p style="font-size:0.78rem; color:var(--muted); margin-top:8px;">Diikuti setelah <strong>LULUS Ujian Tahap I (Lapangan)</strong> pada jalan umum setempat (Kep/105/VIII/2023 Huruf K &amp; L):</p>
+              <ol class="guide-list" id="guideTahap2List"></ol>
+            </div>
+          </details>
         </div>
       </div>
     </section>
@@ -258,6 +275,17 @@
             </div>
           </div>
 
+          <div class="tahap-switcher" id="pengujiTahapSwitcher" role="tablist" aria-label="Pilih Tahap Ujian Praktik">
+            <button type="button" class="tahap-btn active" data-tahap="1">
+              <span>Tahap I · Lapangan</span>
+              <span class="tahap-cnt" id="tahapCnt1">0</span>
+            </button>
+            <button type="button" class="tahap-btn" data-tahap="2">
+              <span>Tahap II · Ruas Jalan</span>
+              <span class="tahap-cnt" id="tahapCnt2">0</span>
+            </button>
+          </div>
+
           <div class="input-row" style="margin:10px 0 12px; max-width:560px;">
             <input type="text" id="pengujiCariNo" placeholder="Ketik No. Ujian atau Nama Peserta..." />
             <button class="btn btn-primary" id="btnCariPeserta">Pilih Peserta</button>
@@ -290,13 +318,13 @@
         <!-- Form Penilaian Aktif -->
         <div class="card" id="formPenilaianCard" style="display:none;">
           <div class="card-title">
-            <span>📋 Lembar Penilaian Uji Praktik (Digital)</span>
+            <span id="formNilaiTitle">📋 Lembar Penilaian Uji Praktik (Digital)</span>
             <span id="nilaiPesertaBadge" class="badge badge-r2"></span>
           </div>
 
           <div class="alert alert-info" id="nilaiPesertaHeader"></div>
 
-          <div class="form-group" style="display:flex; align-items:center; gap:10px; background:#f8fafc; padding:10px 12px; border-radius:10px; border:1px solid #e2e8f0;">
+          <div class="form-group" id="ruasJalanToggleRow" style="display:flex; align-items:center; gap:10px; background:#f8fafc; padding:10px 12px; border-radius:10px; border:1px solid #e2e8f0;">
             <input type="checkbox" id="chkRuasJalan" style="width:20px; height:20px; accent-color:var(--navy);" />
             <label for="chkRuasJalan" style="margin:0; cursor:pointer;">Sertakan Penilaian <strong>Uji Praktik pada Ruas Jalan Tertentu</strong> (11 Indikator — Huruf K Kep/105/VIII/2023)</label>
           </div>
@@ -471,6 +499,8 @@
           <a class="btn btn-primary btn-sm" href="./r4/" style="text-decoration:none; background:#4c1d95;">🚗 SIMPRO R4 (Aipda Sri Hadi Utomo, S.H.)</a>
           <a class="btn btn-success btn-sm" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=83680773" target="_blank" rel="noopener" style="text-decoration:none;">📊 Sheet Cetak A5 R2</a>
           <a class="btn btn-success btn-sm" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=385669909" target="_blank" rel="noopener" style="text-decoration:none; background:#0f766e;">📊 Sheet Cetak A5 R4</a>
+          <a class="btn btn-success btn-sm" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=908614975" target="_blank" rel="noopener" style="text-decoration:none; background:#1d4ed8;">📊 Sheet Cetak A5 Tahap II R2</a>
+          <a class="btn btn-success btn-sm" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=708281921" target="_blank" rel="noopener" style="text-decoration:none; background:#4338ca;">📊 Sheet Cetak A5 Tahap II R4</a>
           <a class="btn btn-outline btn-sm" href="https://docs.google.com/document/d/1Z2gE8kJPncgCuZtPwe7KNY4X4t-9XCVdNJA4fpcidlo/edit" target="_blank" rel="noopener" style="text-decoration:none;">📄 Template Docs R2</a>
           <a class="btn btn-outline btn-sm" href="https://docs.google.com/document/d/1wRRqRul8DYzcKXNDQSfDoKb_gmi_zmvAgKP2d5LeHGk/edit" target="_blank" rel="noopener" style="text-decoration:none;">📄 Template Docs R4</a>
           <a class="btn btn-outline btn-sm" href="https://drive.google.com/drive/folders/18HEgZi1EHv2IJSELIJINFzUPIdimqsZ7" target="_blank" rel="noopener" style="text-decoration:none;">📁 Folder Drive SIMPRO</a>
@@ -682,8 +712,8 @@
 
   <div class="toast no-print" id="toast"></div>
 
-  <script src="./qr.js?v=30"></script>
-  <script src="./rubrik.js?v=30"></script>
-  <script src="./app.js?v=30"></script>
+  <script src="./qr.js?v=32"></script>
+  <script src="./rubrik.js?v=32"></script>
+  <script src="./app.js?v=32"></script>
 </body>
 </html>

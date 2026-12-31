@@ -31,6 +31,14 @@ const GSHEET_PRINT_URLS = {
   R4: {
     sheetTabUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=385669909',
     pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=385669909'
+  },
+  T2_R2: {
+    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=908614975',
+    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=908614975'
+  },
+  T2_R4: {
+    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=708281921',
+    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=708281921'
   }
 };
 
@@ -43,10 +51,17 @@ let pengujiUnlocked = false;
 let activeRecordNo = null;
 let activeKategoriFilter = 'ALL'; // 'ALL' | 'R2' | 'R4'
 let activeAntreanStatusFilter = 'ALL'; // 'ALL' | 'MENUNGGU' | 'ASSESSED'
+let activePengujiTahap = 1;       // 1 = Tahap I (Lapangan) | 2 = Tahap II (Ruas Jalan)
+let activeFormTahap = 1;          // 1 | 2
 let activeMode = 'default';       // 'default' | 'pemohon' | 'penguji' | 'penguji-r2' | 'penguji-r4'
 let isInitialQueueLoading = false;
 let deferredInstallPrompt = null;
 let sigPad1 = null;
+
+function getTahap2Status(rec) {
+  if (!rec || rec.status !== 'LULUS') return '';
+  return rec.statusTahap2 || 'MENUNGGU';
+}
 
 function getAssetBase() {
   return (window.APP_PRESET && window.APP_PRESET.assetBase) || './';
@@ -516,7 +531,48 @@ async function syncAssessRecord(rec, preparePrint = false) {
   }
 }
 
-async function syncPreparePrint(noUjian, kategori) {
+async function syncAssessTahap2Record(rec, preparePrint = false) {
+  if (!settings.gasUrl || !authToken) {
+    return { ok: false, authError: !authToken, error: 'Sesi petugas belum aktif.' };
+  }
+  try {
+    const payload = {
+      action: 'assessTahap2',
+      token: authToken,
+      preparePrint: !!preparePrint,
+      record: {
+        noUjian: rec.noUjian,
+        statusTahap2: rec.statusTahap2,
+        kesalahanTahap2: rec.kesalahanTahap2 || [],
+        catatanTahap2: rec.catatanTahap2 || '',
+        pengujiTahap2Nama: rec.pengujiTahap2Nama || '',
+        pengujiTahap2Nrp: rec.pengujiTahap2Nrp || ''
+      }
+    };
+    const res = await fetch(settings.gasUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+    const json = await res.json();
+    if (json && json.authError) {
+      await lockPengujiSession(true);
+      showToast('Sesi petugas berakhir. Silakan masukkan PIN kembali.');
+      return json;
+    }
+    if (json && json.ok) {
+      updateSyncIndicator('online', 'Terhubung Google Sheets');
+      return json;
+    }
+    return json || { ok: false, error: 'Gagal menyimpan Tahap II ke Google Sheets.' };
+  } catch (err) {
+    console.warn('Assess Tahap II gagal:', err);
+    updateSyncIndicator('offline');
+    return { ok: false, offline: true, error: 'Gagal menghubungi Google Sheets.' };
+  }
+}
+
+async function syncPreparePrint(noUjian, kategori, tahap = 1) {
   if (!settings.gasUrl || !authToken) return null;
   try {
     const res = await fetch(settings.gasUrl, {
@@ -526,7 +582,8 @@ async function syncPreparePrint(noUjian, kategori) {
         action: 'preparePrint',
         token: authToken,
         noUjian,
-        kategori
+        kategori,
+        tahap: tahap === 2 ? 2 : 1
       })
     });
     const json = await res.json();
@@ -966,6 +1023,16 @@ function updateGuidePreview() {
   if (materiCountEl) materiCountEl.textContent = `${materiList.length} Materi`;
   const pencerahanCountEl = document.getElementById('guidePencerahanCount');
   if (pencerahanCountEl) pencerahanCountEl.textContent = `${pencerahan.length} Poin`;
+
+  const tahap2ListEl = document.getElementById('guideTahap2List');
+  if (tahap2ListEl && RUBRIK_KESALAHAN.RUAS_JALAN && RUBRIK_KESALAHAN.RUAS_JALAN[0]) {
+    const rjItems = RUBRIK_KESALAHAN.RUAS_JALAN[0].items || [];
+    tahap2ListEl.innerHTML = rjItems
+      .map((it) => `<li><strong>[${escapeHtml(it.kode)}]</strong> ${escapeHtml(it.teks)}</li>`)
+      .join('');
+    const t2Cnt = document.getElementById('guideTahap2Count');
+    if (t2Cnt) t2Cnt.textContent = `${rjItems.length} Indikator`;
+  }
 }
 
 async function handleDaftarSubmit(e) {
@@ -1159,27 +1226,37 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
 
   const info = getGolonganInfo(rec.golongan);
   const isPrevDay = isPreviousDayRecord(rec);
-  const heroClass =
-    rec.status === 'LULUS'
-      ? 'lulus'
-      : rec.status === 'TIDAK LULUS'
-      ? 'tidak'
-      : rec.status === 'TIDAK HADIR'
-      ? 'tidak-hadir'
-      : 'menunggu';
-  const heroLabel =
-    rec.status === 'LULUS'
-      ? '✅ DINYATAKAN LULUS'
-      : rec.status === 'TIDAK LULUS'
-      ? '❌ BELUM LULUS (TIDAK LULUS)'
-      : rec.status === 'TIDAK HADIR'
-      ? '⚪ PESERTA TIDAK HADIR'
-      : '⏳ MENUNGGU PENILAIAN PENGUJI';
+  const t2Status = getTahap2Status(rec);
+  const t2DoneLulus = rec.status === 'LULUS' && t2Status === 'LULUS';
+  const t2Failed = rec.status === 'LULUS' && t2Status === 'TIDAK LULUS';
+  const t2Absent = rec.status === 'LULUS' && t2Status === 'TIDAK HADIR';
+
+  let heroClass = 'menunggu';
+  let heroLabel = 'MENUNGGU PENILAIAN TAHAP I';
+  if (t2DoneLulus) {
+    heroClass = 'lulus';
+    heroLabel = 'LULUS TAHAP I & TAHAP II';
+  } else if (t2Failed) {
+    heroClass = 'tidak';
+    heroLabel = 'BELUM LULUS UJIAN TAHAP II';
+  } else if (t2Absent) {
+    heroClass = 'tidak-hadir';
+    heroLabel = 'TIDAK HADIR UJIAN TAHAP II';
+  } else if (rec.status === 'LULUS') {
+    heroClass = 'lulus';
+    heroLabel = 'LULUS UJIAN TAHAP I';
+  } else if (rec.status === 'TIDAK LULUS') {
+    heroClass = 'tidak';
+    heroLabel = 'BELUM LULUS UJIAN TAHAP I';
+  } else if (rec.status === 'TIDAK HADIR') {
+    heroClass = 'tidak-hadir';
+    heroLabel = 'PESERTA TIDAK HADIR';
+  }
 
   const archiveNoticeHtml = adminMode && isPrevDay && (rec.status === 'LULUS' || rec.status === 'TIDAK LULUS')
     ? `<div class="alert alert-info">
          <strong>📅 Arsip Riwayat Lintas Hari (Terverifikasi Google Sheets):</strong><br/>
-         Hasil ujian ini berasal dari tanggal <strong>${escapeHtml(formatDateID(rec.waktuApprove || rec.waktuDaftar))}</strong>. Cocokkan identitas e-KTP pemohon sebelum melakukan cetak ulang lembar A5.
+         Hasil ujian ini berasal dari tanggal <strong>${escapeHtml(formatDateID(rec.waktuApproveTahap2 || rec.waktuApprove || rec.waktuDaftar))}</strong>. Cocokkan identitas e-KTP pemohon sebelum melakukan cetak ulang lembar A5.
        </div>`
     : '';
 
@@ -1187,18 +1264,62 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
   if (rec.status === 'MENUNGGU') {
     detailHtml = `
       <div class="alert alert-info">
-        Peserta sudah terdaftar pada antrean uji praktik <strong>${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</strong>. Hasil akan tampil otomatis segera setelah penguji praktik melakukan penilaian dan approval.
+        Peserta sudah terdaftar pada antrean uji praktik Tahap I <strong>${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</strong>. Hasil akan tampil otomatis segera setelah penguji praktik melakukan penilaian dan approval.
       </div>`;
   } else if (rec.status === 'TIDAK HADIR') {
     detailHtml = `
       <div class="alert alert-warn">
-        Peserta tercatat <strong>TIDAK HADIR</strong> pada sesi uji praktik <strong>${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</strong>. Silakan hubungi petugas Satpas untuk penjadwalan ulang.
+        Peserta tercatat <strong>TIDAK HADIR</strong> pada sesi uji praktik Tahap I <strong>${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</strong>. Silakan hubungi petugas Satpas untuk penjadwalan ulang.
+      </div>`;
+  } else if (t2DoneLulus) {
+    detailHtml = `
+      <div class="alert alert-ok">
+        <strong>Selamat!</strong> Anda dinyatakan <strong>LULUS Ujian Praktik Tahap I (Lapangan) &amp; Tahap II (Ruas Jalan Tertentu)</strong> untuk <strong>${escapeHtml(info.nama)}</strong> (0 pelanggaran).<br/>
+        Silakan tunjukkan kepada petugas uji praktik untuk dicetak bukti lulus ini dan selanjutnya menuju loket (Pencetakan &amp; Penyerahan SIM) untuk mengambil SIM.
+      </div>`;
+  } else if (t2Failed) {
+    const batasUlangT2 = rec.batasUjianUlangTahap2 || hitungBatasUjianUlang(rec.waktuApproveTahap2 || rec.waktuApprove || rec.waktuDaftar);
+    const batasKeyT2 = typeof batasUlangT2 === 'string' ? batasUlangT2.slice(0, 10) : getWibDateKeyFromIso(batasUlangT2.toISOString());
+    const todayKey = getWibDateKeyFromIso(new Date().toISOString());
+    const isExpiredT2 = Boolean(batasKeyT2 && todayKey && todayKey > batasKeyT2);
+    const kesalahanT2Items = (rec.kesalahanTahap2 || []).map((kode) => findKesalahanByKode(kode)).filter(Boolean);
+    detailHtml = `
+      <div class="alert alert-ok" style="margin-bottom:8px;">
+        <strong>✓ Ujian Tahap I (Lapangan): LULUS</strong> (0 pelanggaran)
+      </div>
+      <div class="alert alert-warn">
+        <strong>Informasi Ujian Ulang Tahap II — Ruas Jalan Tertentu (Perpol 5/2021 Ps. 19 ayat 4 &amp; Kep/105/VIII/2023 Huruf M):</strong><br/>
+        ${isExpiredT2
+          ? `⚠️ Masa tenggang ujian ulang Tahap II <strong>14 hari kerja</strong> telah berakhir pada <strong>${escapeHtml(formatDateID(batasUlangT2))}</strong>. Pemohon wajib mendaftar ulang sesuai ketentuan.`
+          : `Anda diberikan kesempatan ujian ulang Tahap II paling banyak <strong>2 (dua) kali</strong> dalam <strong>14 hari kerja</strong>, paling lambat sampai dengan: <strong>${escapeHtml(formatDateID(batasUlangT2))}</strong>.`}
+      </div>
+      <h4 style="color:var(--navy); margin:12px 0 8px;">Rincian Kesalahan Tahap II (Ruas Jalan) &amp; Saran Perbaikan (${kesalahanT2Items.length} poin):</h4>
+      ${kesalahanT2Items
+        .map(
+          (k) => `
+        <div class="advice-item">
+          <div><span class="rubrik-code" style="background:var(--red); color:#fff;">${escapeHtml(k.kode)}</span> <strong>${escapeHtml(k.teks)}</strong></div>
+          <div style="font-size:0.8rem; color:#7c2d12; margin-top:4px;">💡 <em>Saran Latihan:</em> ${escapeHtml(k.saran)}</div>
+        </div>`
+        )
+        .join('')}
+    `;
+  } else if (t2Absent) {
+    detailHtml = `
+      <div class="alert alert-ok" style="margin-bottom:8px;">
+        <strong>✓ Ujian Tahap I (Lapangan): LULUS</strong>
+      </div>
+      <div class="alert alert-warn">
+        Peserta tercatat <strong>TIDAK HADIR</strong> pada sesi Ujian Praktik Tahap II (Ruas Jalan Tertentu). Silakan hubungi petugas Satpas untuk penjadwalan ulang.
       </div>`;
   } else if (rec.status === 'LULUS') {
     detailHtml = `
       <div class="alert alert-ok">
         <strong>Selamat!</strong> Anda tidak melakukan kesalahan pada seluruh materi uji praktik <strong>${escapeHtml(info.nama)}</strong> (0 pelanggaran).<br/>
         Silakan tunjukkan kepada petugas uji praktik untuk dicetak bukti lulus ujian tahap I.
+      </div>
+      <div class="alert alert-info" style="margin-top:8px;">
+        <strong>Tahap Selanjutnya (Tahap II):</strong> Ujian Praktik pada <strong>Ruas Jalan Tertentu</strong> (11 Indikator Kep/105/VIII/2023 Huruf K &amp; L). Status saat ini: <strong>MENUNGGU PENILAIAN TAHAP II</strong>.
       </div>`;
   } else {
     const batasUlang = rec.batasUjianUlang || hitungBatasUjianUlang(rec.waktuApprove || rec.waktuDaftar);
@@ -1208,12 +1329,12 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
     const kesalahanItems = (rec.kesalahan || []).map((kode) => findKesalahanByKode(kode)).filter(Boolean);
     detailHtml = `
       <div class="alert alert-warn">
-        <strong>Informasi Ujian Ulang (Perpol 5/2021 Pasal 19 ayat 4 &amp; Kep/105/VIII/2023 Huruf M):</strong><br/>
+        <strong>Informasi Ujian Ulang Tahap I (Perpol 5/2021 Pasal 19 ayat 4 &amp; Kep/105/VIII/2023 Huruf M):</strong><br/>
         ${isExpiredRetest
           ? `⚠️ Masa tenggang ujian praktik ulang <strong>14 hari kerja</strong> telah berakhir pada <strong>${escapeHtml(formatDateID(batasUlang))}</strong>. Pemohon wajib mendaftar ulang dari awal sesuai ketentuan yang berlaku.`
           : `Anda diberikan kesempatan mengikuti ujian praktik ulang paling banyak <strong>2 (dua) kali</strong> dalam tenggang waktu <strong>14 hari kerja</strong>, paling lambat sampai dengan: <strong>${escapeHtml(formatDateID(batasUlang))}</strong>.`}
       </div>
-      <h4 style="color:var(--navy); margin:12px 0 8px;">Rincian Kesalahan yang Dilanggar &amp; Saran Perbaikan (${kesalahanItems.length} poin):</h4>
+      <h4 style="color:var(--navy); margin:12px 0 8px;">Rincian Kesalahan Tahap I yang Dilanggar &amp; Saran Perbaikan (${kesalahanItems.length} poin):</h4>
       ${kesalahanItems
         .map(
           (k) => `
@@ -1227,63 +1348,80 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
   }
 
   const cekUrl = buildCekUrl(rec.noUjian);
-  const canAdminPrint = adminMode && (rec.status === 'LULUS' || rec.status === 'TIDAK LULUS');
-  const adminPrintBarHtml = canAdminPrint
+  const canAdminPrintT1 = adminMode && (rec.status === 'LULUS' || rec.status === 'TIDAK LULUS');
+  const canAdminPrintT2 = adminMode && rec.status === 'LULUS' && (t2Status === 'LULUS' || t2Status === 'TIDAK LULUS');
+  const adminPrintBarHtml = (canAdminPrintT1 || canAdminPrintT2)
     ? `<div class="btn-group" style="margin-top:14px;">
-         <button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-no="${escapeHtml(rec.noUjian)}">🖨️ ${isPrevDay ? 'Cetak Ulang Hasil (A5)' : 'Cetak Hasil (A5)'}</button>
+         ${canAdminPrintT1 ? `<button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-tahap="1" data-no="${escapeHtml(rec.noUjian)}">🖨️ ${isPrevDay ? 'Cetak Ulang A5 Tahap I' : 'Cetak A5 Tahap I'}</button>` : ''}
+         ${canAdminPrintT2 ? `<button type="button" class="btn btn-success btn-sm" data-action="cetak-a5" data-tahap="2" data-no="${escapeHtml(rec.noUjian)}">🖨️ ${isPrevDay ? 'Cetak Ulang A5 Tahap II' : 'Cetak A5 Tahap II'}</button>` : ''}
        </div>`
     : '';
 
-  const step2State = rec.status === 'MENUNGGU' ? 'active' : rec.status === 'TIDAK HADIR' ? 'warn' : 'done';
-  const step3State =
+  // 4-Step Progress Stepper: Terdaftar -> Tahap I -> Tahap II -> Selesai
+  const stepT1State =
     rec.status === 'LULUS'
-      ? 'done-lulus'
+      ? 'done'
       : rec.status === 'TIDAK LULUS'
       ? 'done-tidak'
       : rec.status === 'TIDAK HADIR'
-      ? 'done-absent'
-      : 'pending';
-  const step3Label =
-    rec.status === 'LULUS'
-      ? 'Lulus'
-      : rec.status === 'TIDAK LULUS'
-      ? 'Belum Lulus'
-      : rec.status === 'TIDAK HADIR'
-      ? 'Tidak Hadir'
-      : 'Hasil Akhir';
+      ? 'warn'
+      : 'active';
+  const stepT2State =
+    rec.status !== 'LULUS'
+      ? 'pending'
+      : t2Status === 'LULUS'
+      ? 'done'
+      : t2Status === 'TIDAK LULUS'
+      ? 'done-tidak'
+      : t2Status === 'TIDAK HADIR'
+      ? 'warn'
+      : 'active';
+  const stepFinalState = t2DoneLulus
+    ? 'done-lulus'
+    : (rec.status === 'TIDAK LULUS' || t2Failed)
+    ? 'done-tidak'
+    : (rec.status === 'TIDAK HADIR' || t2Absent)
+    ? 'done-absent'
+    : 'pending';
+  const stepFinalLabel = t2DoneLulus ? 'Siap SIM' : 'Selesai';
 
   const heroSvg =
-    rec.status === 'LULUS'
+    heroClass === 'lulus'
       ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>`
-      : rec.status === 'TIDAK LULUS'
+      : heroClass === 'tidak'
       ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>`
-      : rec.status === 'TIDAK HADIR'
+      : heroClass === 'tidak-hadir'
       ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="8" y1="12" x2="16" y2="12"></line></svg>`
       : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>`;
 
   out.innerHTML = `
     <div class="card result-pass">
-      <div class="status-stepper" aria-label="Tahapan Proses Uji Praktik">
+      <div class="status-stepper status-stepper-4" aria-label="Tahapan Proses Uji Praktik">
         <div class="step-item done">
           <span class="step-dot">✓</span>
-          <span class="step-label">Terdaftar</span>
+          <span class="step-label">Daftar</span>
         </div>
-        <div class="step-line ${step2State === 'done' ? 'filled' : ''}"></div>
-        <div class="step-item ${step2State}">
-          <span class="step-dot">${step2State === 'done' ? '✓' : '2'}</span>
-          <span class="step-label">Uji Lapangan</span>
+        <div class="step-line ${stepT1State === 'done' ? 'filled' : ''}"></div>
+        <div class="step-item ${stepT1State}">
+          <span class="step-dot">${stepT1State === 'done' ? '✓' : stepT1State === 'done-tidak' ? '!' : '1'}</span>
+          <span class="step-label">Tahap I</span>
         </div>
-        <div class="step-line ${step3State !== 'pending' ? 'filled' : ''}"></div>
-        <div class="step-item ${step3State}">
-          <span class="step-dot">${rec.status === 'LULUS' ? '✓' : rec.status === 'TIDAK LULUS' ? '!' : '3'}</span>
-          <span class="step-label">${step3Label}</span>
+        <div class="step-line ${stepT2State === 'done' ? 'filled' : ''}"></div>
+        <div class="step-item ${stepT2State}">
+          <span class="step-dot">${stepT2State === 'done' ? '✓' : stepT2State === 'done-tidak' ? '!' : '2'}</span>
+          <span class="step-label">Tahap II</span>
+        </div>
+        <div class="step-line ${t2DoneLulus ? 'filled' : ''}"></div>
+        <div class="step-item ${stepFinalState}">
+          <span class="step-dot">${t2DoneLulus ? '✓' : (rec.status === 'TIDAK LULUS' || t2Failed) ? '!' : '★'}</span>
+          <span class="step-label">${stepFinalLabel}</span>
         </div>
       </div>
 
       <div class="result-hero ${heroClass}">
         <div class="result-hero-icon" aria-hidden="true">${heroSvg}</div>
         <div class="result-hero-org">HASIL UJIAN PRAKTIK SIM • ${escapeHtml(settings.namaSatpas)}</div>
-        <h2>${heroLabel.replace(/^[✅❌⚪⏳]\s*/, '')}</h2>
+        <h2>${heroLabel}</h2>
         <div class="result-hero-meta">
           <span class="result-no-pill">No. ${escapeHtml(rec.noUjian)}</span>
           <span class="result-name-txt">${escapeHtml(rec.nama)}</span>
@@ -1298,24 +1436,24 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
           <strong class="pass-info-val">${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</strong>
         </div>
         <div class="pass-info-cell">
-          <span class="pass-info-lbl">Tahap / Jenis</span>
-          <strong class="pass-info-val">${escapeHtml(rec.permohonan)}</strong>
+          <span class="pass-info-lbl">Status Tahap I</span>
+          <strong class="pass-info-val">${escapeHtml(rec.status || 'MENUNGGU')}</strong>
         </div>
         <div class="pass-info-cell">
-          <span class="pass-info-lbl">Waktu Daftar</span>
-          <strong class="pass-info-val">${formatDateTimeID(rec.waktuDaftar)}</strong>
+          <span class="pass-info-lbl">Status Tahap II</span>
+          <strong class="pass-info-val">${escapeHtml(t2Status || 'Belum Tahap II')}</strong>
         </div>
         <div class="pass-info-cell">
-          <span class="pass-info-lbl">Waktu Approve</span>
+          <span class="pass-info-lbl">Waktu Approve T1</span>
           <strong class="pass-info-val">${formatDateTimeID(rec.waktuApprove)}</strong>
+        </div>
+        <div class="pass-info-cell">
+          <span class="pass-info-lbl">Waktu Approve T2</span>
+          <strong class="pass-info-val">${formatDateTimeID(rec.waktuApproveTahap2)}</strong>
         </div>
         <div class="pass-info-cell">
           <span class="pass-info-lbl">Kode Verifikasi</span>
           <strong class="pass-info-val">${escapeHtml(rec.kodeVerifikasi || '-')}</strong>
-        </div>
-        <div class="pass-info-cell">
-          <span class="pass-info-lbl">Penguji Praktik</span>
-          <strong class="pass-info-val">${escapeHtml(rec.penguji1Nama || '-')}</strong>
         </div>
       </div>
 
@@ -1331,7 +1469,8 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
         </div>
         <div class="pass-detail-col">
           ${detailHtml}
-          ${rec.catatan ? `<div class="alert alert-info" style="margin-top:10px;"><strong>Catatan Penguji:</strong> ${escapeHtml(rec.catatan)}</div>` : ''}
+          ${rec.catatan ? `<div class="alert alert-info" style="margin-top:10px;"><strong>Catatan Penguji Tahap I:</strong> ${escapeHtml(rec.catatan)}</div>` : ''}
+          ${rec.catatanTahap2 ? `<div class="alert alert-info" style="margin-top:8px;"><strong>Catatan Penguji Tahap II:</strong> ${escapeHtml(rec.catatanTahap2)}</div>` : ''}
           ${adminPrintBarHtml}
         </div>
       </div>
@@ -1407,52 +1546,65 @@ function setFloatingLiveBarVisible(visible) {
 }
 
 function renderAntrean() {
-  const waitingCount = records.filter(
-    (r) =>
-      r.status === 'MENUNGGU' &&
-      (activeKategoriFilter === 'ALL' || r.kategori === activeKategoriFilter)
-  ).length;
+  const katRecords = records.filter(
+    (r) => activeKategoriFilter === 'ALL' || r.kategori === activeKategoriFilter
+  );
+  const waitingT1 = katRecords.filter((r) => r.status === 'MENUNGGU').length;
+  const waitingT2 = katRecords.filter((r) => r.status === 'LULUS' && getTahap2Status(r) === 'MENUNGGU').length;
+
   const badgeEl = document.getElementById('badgeAntrean');
-  if (badgeEl) badgeEl.textContent = waitingCount;
+  if (badgeEl) badgeEl.textContent = waitingT1 + waitingT2;
+
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  setTxt('tahapCnt1', waitingT1);
+  setTxt('tahapCnt2', waitingT2);
 
   const tbody = document.getElementById('tabelAntreanBody');
   const cardList = document.getElementById('antreanCardList');
   if (!tbody) return;
 
+  const isT2Mode = activePengujiTahap === 2;
   const query = (document.getElementById('pengujiCariNo')?.value || '').trim().toUpperCase();
-  const baseList = records.filter((r) => {
-    const matchKat = activeKategoriFilter === 'ALL' || r.kategori === activeKategoriFilter;
+  const baseList = katRecords.filter((r) => {
+    if (isT2Mode && r.status !== 'LULUS') return false;
     const matchQuery =
       !query ||
       r.noUjian.toUpperCase().includes(query) ||
       r.nama.toUpperCase().includes(query);
-    return matchKat && matchQuery;
+    return matchQuery;
   });
 
+  const getEffStatus = (r) => (isT2Mode ? getTahap2Status(r) : r.status);
   const cntAll = baseList.length;
-  const cntWait = baseList.filter((r) => r.status === 'MENUNGGU').length;
-  const cntDone = baseList.filter((r) => r.status !== 'MENUNGGU').length;
-  const setTxt = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = val;
-  };
+  const cntWait = baseList.filter((r) => getEffStatus(r) === 'MENUNGGU').length;
+  const cntDone = baseList.filter((r) => getEffStatus(r) !== 'MENUNGGU').length;
   setTxt('chipCntAll', cntAll);
   setTxt('chipCntWait', cntWait);
   setTxt('chipCntDone', cntDone);
 
   const list = baseList.filter((r) => {
-    if (activeAntreanStatusFilter === 'MENUNGGU') return r.status === 'MENUNGGU';
-    if (activeAntreanStatusFilter === 'ASSESSED') return r.status !== 'MENUNGGU';
+    const st = getEffStatus(r);
+    if (activeAntreanStatusFilter === 'MENUNGGU') return st === 'MENUNGGU';
+    if (activeAntreanStatusFilter === 'ASSESSED') return st !== 'MENUNGGU';
     return true;
   });
 
   if (list.length === 0) {
     const emptyMsg = isInitialQueueLoading
       ? '🔄 Memuat data antrean terbaru dari Google Sheets...'
+      : isT2Mode
+      ? (activeAntreanStatusFilter === 'MENUNGGU'
+          ? 'Tidak ada peserta Lulus Tahap I yang menunggu penilaian Tahap II.'
+          : activeAntreanStatusFilter === 'ASSESSED'
+          ? 'Belum ada peserta yang selesai dinilai Tahap II.'
+          : 'Belum ada peserta yang Lulus Tahap I untuk mengikuti Ujian Tahap II (Ruas Jalan).')
       : activeAntreanStatusFilter === 'MENUNGGU'
-      ? 'Tidak ada peserta yang menunggu penilaian.'
+      ? 'Tidak ada peserta yang menunggu penilaian Tahap I.'
       : activeAntreanStatusFilter === 'ASSESSED'
-      ? 'Belum ada peserta yang selesai dinilai.'
+      ? 'Belum ada peserta yang selesai dinilai Tahap I.'
       : `Belum ada data peserta ${activeKategoriFilter === 'ALL' ? '' : escapeHtml(activeKategoriFilter)} yang cocok.`;
     tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:20px;">${emptyMsg}</td></tr>`;
     if (cardList) {
@@ -1465,30 +1617,34 @@ function renderAntrean() {
   tbody.innerHTML = list
     .map((r) => {
       const info = getGolonganInfo(r.golongan);
+      const effStatus = getEffStatus(r);
+      const errCount = isT2Mode ? (r.kesalahanTahap2 || []).length : (r.kesalahan || []).length;
       const stBadge =
-        r.status === 'LULUS'
-          ? '<span class="badge badge-lulus">LULUS</span>'
-          : r.status === 'TIDAK LULUS'
-          ? `<span class="badge badge-tidak">TIDAK LULUS (${(r.kesalahan || []).length})</span>`
-          : r.status === 'TIDAK HADIR'
+        effStatus === 'LULUS'
+          ? `<span class="badge badge-lulus">${isT2Mode ? 'LULUS T2' : 'LULUS'}</span>`
+          : effStatus === 'TIDAK LULUS'
+          ? `<span class="badge badge-tidak">${isT2Mode ? 'TIDAK LULUS T2' : 'TIDAK LULUS'} (${errCount})</span>`
+          : effStatus === 'TIDAK HADIR'
           ? '<span class="badge badge-tidak-hadir">TIDAK HADIR</span>'
-          : '<span class="badge badge-menunggu">MENUNGGU</span>';
-      const canPrint = !examinerOnly && (r.status === 'LULUS' || r.status === 'TIDAK LULUS');
-      const isLockedExaminer = examinerOnly && r.status !== 'MENUNGGU';
+          : `<span class="badge badge-menunggu">${isT2Mode ? 'MENUNGGU T2' : 'MENUNGGU'}</span>`;
+      const canPrint = !examinerOnly && (effStatus === 'LULUS' || effStatus === 'TIDAK LULUS');
+      const isLockedExaminer = examinerOnly && effStatus !== 'MENUNGGU';
+      const nilaiAction = isT2Mode ? 'nilai-t2' : 'nilai';
+      const lockAction = isT2Mode ? 'locked-info-t2' : 'locked-info';
       const primaryActionBtn = isLockedExaminer
-        ? `<button type="button" class="btn btn-locked btn-sm" data-action="locked-info" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai</button>`
-        : `<button type="button" class="btn btn-primary btn-sm" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">${r.status === 'MENUNGGU' ? '✏️ Nilai' : '📝 Ubah'}</button>`;
+        ? `<button type="button" class="btn btn-locked btn-sm" data-action="${lockAction}" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai</button>`
+        : `<button type="button" class="btn btn-primary btn-sm" data-action="${nilaiAction}" data-no="${escapeHtml(r.noUjian)}">${effStatus === 'MENUNGGU' ? (isT2Mode ? '🛣️ Nilai T2' : '✏️ Nilai') : (isT2Mode ? '📝 Ubah T2' : '📝 Ubah')}</button>`;
       return `
         <tr>
           <td><strong>${escapeHtml(r.noUjian)}</strong></td>
           <td>${escapeHtml(r.nama)}</td>
           <td><span class="badge ${r.kategori === 'R2' ? 'badge-r2' : 'badge-r4'}">${escapeHtml(info.nama)}</span></td>
-          <td>${escapeHtml(r.permohonan)}</td>
+          <td>${escapeHtml(isT2Mode ? 'Tahap II · Ruas Jalan' : r.permohonan)}</td>
           <td>${stBadge}</td>
           <td>
             <div class="btn-group">
               ${primaryActionBtn}
-              ${canPrint ? `<button type="button" class="btn btn-outline btn-sm" data-action="cetak-a5" data-no="${escapeHtml(r.noUjian)}">🖨️ A5</button>` : ''}
+              ${canPrint ? `<button type="button" class="btn btn-outline btn-sm" data-action="cetak-a5" data-tahap="${isT2Mode ? '2' : '1'}" data-no="${escapeHtml(r.noUjian)}">🖨️ A5${isT2Mode ? ' T2' : ''}</button>` : ''}
             </div>
           </td>
         </tr>`;
@@ -1499,26 +1655,30 @@ function renderAntrean() {
     cardList.innerHTML = list
       .map((r) => {
         const info = getGolonganInfo(r.golongan);
+        const effStatus = getEffStatus(r);
+        const errCount = isT2Mode ? (r.kesalahanTahap2 || []).length : (r.kesalahan || []).length;
         const statusKey =
-          r.status === 'LULUS'
+          effStatus === 'LULUS'
             ? 'is-lulus'
-            : r.status === 'TIDAK LULUS'
+            : effStatus === 'TIDAK LULUS'
             ? 'is-tidak'
-            : r.status === 'TIDAK HADIR'
+            : effStatus === 'TIDAK HADIR'
             ? 'is-tidak-hadir'
             : 'is-menunggu';
         const stBadge =
-          r.status === 'LULUS'
-            ? '<span class="badge badge-lulus">LULUS</span>'
-            : r.status === 'TIDAK LULUS'
-            ? `<span class="badge badge-tidak">TIDAK LULUS (${(r.kesalahan || []).length})</span>`
-            : r.status === 'TIDAK HADIR'
+          effStatus === 'LULUS'
+            ? `<span class="badge badge-lulus">${isT2Mode ? 'LULUS T2' : 'LULUS'}</span>`
+            : effStatus === 'TIDAK LULUS'
+            ? `<span class="badge badge-tidak">${isT2Mode ? 'TIDAK LULUS T2' : 'TIDAK LULUS'} (${errCount})</span>`
+            : effStatus === 'TIDAK HADIR'
             ? '<span class="badge badge-tidak-hadir">TIDAK HADIR</span>'
-            : '<span class="badge badge-menunggu">MENUNGGU</span>';
-        const isLockedExaminer = examinerOnly && r.status !== 'MENUNGGU';
+            : `<span class="badge badge-menunggu">${isT2Mode ? 'MENUNGGU T2' : 'MENUNGGU'}</span>`;
+        const isLockedExaminer = examinerOnly && effStatus !== 'MENUNGGU';
+        const nilaiAction = isT2Mode ? 'nilai-t2' : 'nilai';
+        const lockAction = isT2Mode ? 'locked-info-t2' : 'locked-info';
         const cardBtn = isLockedExaminer
-          ? `<button type="button" class="btn btn-locked q-card-btn" data-action="locked-info" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai • Lihat Status</button>`
-          : `<button type="button" class="btn btn-primary q-card-btn" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">${r.status === 'MENUNGGU' ? '✏️ Nilai Peserta' : '📝 Ubah Nilai'}</button>`;
+          ? `<button type="button" class="btn btn-locked q-card-btn" data-action="${lockAction}" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai ${isT2Mode ? 'Tahap II ' : ''}• Lihat Status</button>`
+          : `<button type="button" class="btn btn-primary q-card-btn" data-action="${nilaiAction}" data-no="${escapeHtml(r.noUjian)}">${effStatus === 'MENUNGGU' ? (isT2Mode ? '🛣️ Nilai Tahap II (Ruas Jalan)' : '✏️ Nilai Peserta') : (isT2Mode ? '📝 Ubah Nilai Tahap II' : '📝 Ubah Nilai')}</button>`;
         return `
           <article class="q-card ${statusKey}">
             <div class="q-card-top">
@@ -1529,7 +1689,7 @@ function renderAntrean() {
               ${stBadge}
             </div>
             <div class="q-card-name">${escapeHtml(r.nama)}</div>
-            <div class="q-card-meta">${escapeHtml(r.permohonan)}</div>
+            <div class="q-card-meta">${escapeHtml(isT2Mode ? '✓ Lulus Tahap I • Uji Ruas Jalan (11 Indikator)' : r.permohonan)}</div>
             <div class="q-card-actions">${cardBtn}</div>
           </article>`;
       })
@@ -1537,12 +1697,17 @@ function renderAntrean() {
   }
 }
 
-function openLockedResultPopup(rec, justSaved = false) {
+function openLockedResultPopup(rec, justSaved = false, tahap = 1) {
   const popup = document.getElementById('lockedResultPopup');
   if (!popup || !rec) return;
 
+  const isT2 = Number(tahap) === 2;
   const info = getGolonganInfo(rec.golongan);
   const katLabel = activeMode === 'penguji-r4' || rec.kategori === 'R4' ? 'SIMPRO R4' : 'SIMPRO R2';
+  const effStatus = isT2 ? getTahap2Status(rec) : rec.status;
+  const errCount = isT2 ? (rec.kesalahanTahap2 || []).length : (rec.kesalahan || []).length;
+  const approveIso = isT2 ? rec.waktuApproveTahap2 : rec.waktuApprove;
+  const pengujiName = isT2 ? (rec.pengujiTahap2Nama || rec.penguji1Nama || '-') : (rec.penguji1Nama || '-');
 
   const titleEl = document.getElementById('lockedPopupTitle');
   const subEl = document.getElementById('lockedPopupSub');
@@ -1550,23 +1715,25 @@ function openLockedResultPopup(rec, justSaved = false) {
   const summaryEl = document.getElementById('lockedPopupSummary');
   const noteEl = document.getElementById('lockedPopupNote');
 
-  if (titleEl) titleEl.textContent = 'Sudah Terkunci & Sudah Dinilai';
+  if (titleEl) {
+    titleEl.textContent = isT2 ? 'Tahap II Terkunci & Sudah Dinilai' : 'Sudah Terkunci & Sudah Dinilai';
+  }
   if (subEl) {
     subEl.textContent = justSaved
-      ? 'Hasil penilaian berhasil di-approve, disimpan, dan terkunci.'
-      : 'Peserta ini sudah selesai dinilai dan hasilnya telah terkunci.';
+      ? `Penilaian ${isT2 ? 'Tahap II (Ruas Jalan)' : 'Tahap I (Lapangan)'} berhasil di-approve, disimpan, dan terkunci.`
+      : `Peserta ini sudah selesai dinilai ${isT2 ? 'Tahap II (Ruas Jalan)' : 'Tahap I (Lapangan)'} dan hasilnya telah terkunci.`;
   }
 
   if (badgeEl) {
-    if (rec.status === 'LULUS') {
+    if (effStatus === 'LULUS') {
       badgeEl.className = 'locked-status-pill lulus';
-      badgeEl.textContent = '✅ LULUS — 0 Kesalahan';
-    } else if (rec.status === 'TIDAK LULUS') {
+      badgeEl.textContent = `✅ LULUS ${isT2 ? 'TAHAP II' : 'TAHAP I'} — 0 Kesalahan`;
+    } else if (effStatus === 'TIDAK LULUS') {
       badgeEl.className = 'locked-status-pill tidak';
-      badgeEl.textContent = `❌ TIDAK LULUS — ${(rec.kesalahan || []).length} Kesalahan`;
+      badgeEl.textContent = `❌ TIDAK LULUS ${isT2 ? 'TAHAP II' : 'TAHAP I'} — ${errCount} Kesalahan`;
     } else {
       badgeEl.className = 'locked-status-pill tidak-hadir';
-      badgeEl.textContent = '⚪ TIDAK HADIR';
+      badgeEl.textContent = `⚪ TIDAK HADIR ${isT2 ? 'TAHAP II' : 'TAHAP I'}`;
     }
   }
 
@@ -1574,14 +1741,14 @@ function openLockedResultPopup(rec, justSaved = false) {
     summaryEl.innerHTML = `
       <div class="locked-summary-row"><span>No. Ujian</span><strong>${escapeHtml(rec.noUjian)}</strong></div>
       <div class="locked-summary-row"><span>Nama Pemohon</span><strong>${escapeHtml(rec.nama)}</strong></div>
-      <div class="locked-summary-row"><span>Golongan SIM</span><strong>${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</strong></div>
-      <div class="locked-summary-row"><span>Waktu Approve</span><strong>${escapeHtml(formatDateTimeID(rec.waktuApprove))}</strong></div>
-      <div class="locked-summary-row"><span>Penguji</span><strong>${escapeHtml(rec.penguji1Nama || '-')}</strong></div>
+      <div class="locked-summary-row"><span>Golongan / Tahap</span><strong>${escapeHtml(info.nama)} • ${isT2 ? 'Tahap II (Ruas Jalan)' : 'Tahap I (Lapangan)'}</strong></div>
+      <div class="locked-summary-row"><span>Waktu Approve</span><strong>${escapeHtml(formatDateTimeID(approveIso))}</strong></div>
+      <div class="locked-summary-row"><span>Penguji</span><strong>${escapeHtml(pengujiName)}</strong></div>
     `;
   }
 
   if (noteEl) {
-    noteEl.textContent = `Penilaian peserta ini sudah terkunci pada ${katLabel} dan tidak dapat diubah kembali dari perangkat penguji.`;
+    noteEl.textContent = `Penilaian ${isT2 ? 'Tahap II ' : ''}peserta ini sudah terkunci pada ${katLabel} dan tidak dapat diubah kembali dari perangkat penguji.`;
   }
 
   popup.classList.add('open');
@@ -1598,47 +1765,78 @@ function getDefaultExaminerForCategory(kategori) {
   return { nama: settings.pengujiR2Default, nrp: settings.pengujiR2Nrp || '' };
 }
 
-function bukaFormNilai(noUjian) {
+function bukaFormNilai(noUjian, tahap = 1) {
   const rec = records.find((r) => r.noUjian.toUpperCase() === String(noUjian).toUpperCase());
   if (!rec) {
     showToast('Peserta tidak ditemukan.');
     return;
   }
-  if (isExaminerOnlyMode() && rec.status !== 'MENUNGGU') {
-    openLockedResultPopup(rec, false);
+  const isT2 = Number(tahap) === 2;
+  if (isT2 && rec.status !== 'LULUS') {
+    showToast('Peserta harus LULUS Tahap I terlebih dahulu sebelum mengikuti Tahap II.');
     return;
   }
+  const effStatus = isT2 ? getTahap2Status(rec) : rec.status;
+  if (isExaminerOnlyMode() && effStatus !== 'MENUNGGU') {
+    openLockedResultPopup(rec, false, isT2 ? 2 : 1);
+    return;
+  }
+
+  activeFormTahap = isT2 ? 2 : 1;
   switchTab('penguji');
   activeRecordNo = rec.noUjian;
   const info = getGolonganInfo(rec.golongan);
   const defExaminer = getDefaultExaminerForCategory(rec.kategori);
 
   document.getElementById('formPenilaianCard').style.display = 'block';
+  const formTitleEl = document.getElementById('formNilaiTitle');
+  if (formTitleEl) {
+    formTitleEl.textContent = isT2
+      ? '🛣️ Lembar Penilaian Tahap II (Ruas Jalan Tertentu)'
+      : '📋 Lembar Penilaian Tahap I (Lapangan)';
+  }
   const badge = document.getElementById('nilaiPesertaBadge');
-  badge.textContent = `${info.nama} • Kategori ${rec.kategori}`;
+  badge.textContent = isT2
+    ? `TAHAP II · ${info.nama} (${rec.kategori})`
+    : `${info.nama} • Kategori ${rec.kategori}`;
   badge.className = `badge ${rec.kategori === 'R2' ? 'badge-r2' : 'badge-r4'}`;
 
   document.getElementById('nilaiPesertaHeader').innerHTML = `
     <strong>Peserta:</strong> ${escapeHtml(rec.nama)} &nbsp;|&nbsp;
     <strong>No. Ujian:</strong> ${escapeHtml(rec.noUjian)} &nbsp;|&nbsp;
     <strong>Golongan:</strong> ${escapeHtml(info.nama)} (${escapeHtml(info.deskripsi)}) &nbsp;|&nbsp;
-    <strong>Tahap:</strong> ${escapeHtml(rec.permohonan)}
+    <strong>${isT2 ? 'Ujian' : 'Tahap'}:</strong> ${escapeHtml(isT2 ? 'Tahap II · Ruas Jalan Tertentu (✓ Lulus Tahap I)' : rec.permohonan)}
   `;
 
-  document.getElementById('chkRuasJalan').checked = !!rec.sertakanRuasJalan;
-  const chkAbsent = document.getElementById('chkTidakHadir');
-  if (chkAbsent) chkAbsent.checked = rec.status === 'TIDAK HADIR';
+  const ruasRow = document.getElementById('ruasJalanToggleRow');
+  if (ruasRow) ruasRow.style.display = isT2 ? 'none' : 'flex';
 
-  document.getElementById('nilaiCatatan').value = rec.catatan || '';
-  document.getElementById('penguji1Nama').value = rec.penguji1Nama || defExaminer.nama;
-  document.getElementById('penguji1Nrp').value = rec.penguji1Nrp || defExaminer.nrp;
+  document.getElementById('chkRuasJalan').checked = isT2 ? false : !!rec.sertakanRuasJalan;
+  const chkAbsent = document.getElementById('chkTidakHadir');
+  if (chkAbsent) chkAbsent.checked = effStatus === 'TIDAK HADIR';
+
+  document.getElementById('nilaiCatatan').value = isT2 ? (rec.catatanTahap2 || '') : (rec.catatan || '');
+  document.getElementById('penguji1Nama').value = isT2
+    ? (rec.pengujiTahap2Nama || rec.penguji1Nama || defExaminer.nama)
+    : (rec.penguji1Nama || defExaminer.nama);
+  document.getElementById('penguji1Nrp').value = isT2
+    ? (rec.pengujiTahap2Nrp || rec.penguji1Nrp || defExaminer.nrp)
+    : (rec.penguji1Nrp || defExaminer.nrp);
 
   const titleEl = document.getElementById('approvalBlockTitle');
-  if (titleEl) titleEl.textContent = `✍️ Approval & Pengesahan Penguji ${rec.kategori}`;
+  if (titleEl) {
+    titleEl.textContent = isT2
+      ? `✍️ Approval & Pengesahan Penguji Tahap II (${rec.kategori})`
+      : `✍️ Approval & Pengesahan Penguji Tahap I (${rec.kategori})`;
+  }
 
   sigPad1.loadDataUrl(rec.ttd1 || '');
 
-  renderRubrikChecklist(rec.golongan, !!rec.sertakanRuasJalan, rec.kesalahan || []);
+  if (isT2) {
+    renderRubrikSections(RUBRIK_KESALAHAN.RUAS_JALAN || [], rec.kesalahanTahap2 || []);
+  } else {
+    renderRubrikChecklist(rec.golongan, !!rec.sertakanRuasJalan, rec.kesalahan || []);
+  }
   applyAbsentToggleUI();
   setFloatingLiveBarVisible(true);
   document.getElementById('formPenilaianCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1674,8 +1872,12 @@ function updateSectionCounters() {
 }
 
 function renderRubrikChecklist(golongan, includeRuasJalan, selectedCodes) {
-  const selectedSet = new Set(selectedCodes);
   const sections = getRubrikByGolongan(golongan, includeRuasJalan);
+  renderRubrikSections(sections, selectedCodes);
+}
+
+function renderRubrikSections(sections, selectedCodes) {
+  const selectedSet = new Set(selectedCodes);
   const container = document.getElementById('rubrikContainer');
 
   container.innerHTML = sections
@@ -1774,12 +1976,15 @@ async function simpanApproval(andPrint = false) {
   const idx = records.findIndex((r) => r.noUjian === activeRecordNo);
   if (idx === -1) return;
 
+  const isT2 = activeFormTahap === 2;
   const examinerOnly = isExaminerOnlyMode();
-  if (examinerOnly && records[idx].status !== 'MENUNGGU') {
+  const currentEffStatus = isT2 ? getTahap2Status(records[idx]) : records[idx].status;
+  if (examinerOnly && currentEffStatus !== 'MENUNGGU') {
     const formCard = document.getElementById('formPenilaianCard');
     if (formCard) formCard.style.display = 'none';
     activeRecordNo = null;
-    openLockedResultPopup(records[idx], false);
+    setFloatingLiveBarVisible(false);
+    openLockedResultPopup(records[idx], false, isT2 ? 2 : 1);
     return;
   }
   if (examinerOnly) {
@@ -1799,6 +2004,62 @@ async function simpanApproval(andPrint = false) {
   const status = isAbsent ? 'TIDAK HADIR' : (kesalahan.length === 0 ? 'LULUS' : 'TIDAK LULUS');
   const nowIso = new Date().toISOString();
 
+  const btnSave = document.getElementById('btnApproveSimpan');
+  const btnPrint = document.getElementById('btnApproveCetak');
+  if (btnSave) btnSave.disabled = true;
+  if (btnPrint) btnPrint.disabled = true;
+
+  if (isT2) {
+    const updatedT2 = {
+      ...records[idx],
+      statusTahap2: status,
+      kesalahanTahap2: kesalahan,
+      catatanTahap2: document.getElementById('nilaiCatatan').value.trim(),
+      pengujiTahap2Nama: p1Nama,
+      pengujiTahap2Nrp: p1Nrp,
+      waktuApproveTahap2: nowIso
+    };
+
+    const pushRes = await syncAssessTahap2Record(updatedT2, andPrint && !isAbsent);
+    if (btnSave) btnSave.disabled = false;
+    if (btnPrint) btnPrint.disabled = false;
+
+    if (!pushRes || (!pushRes.ok && !pushRes.offline)) {
+      if (!pushRes?.authError) {
+        showToast((pushRes && pushRes.error) || 'Gagal menyimpan penilaian Tahap II ke Google Sheets.');
+      }
+      return;
+    }
+
+    if (pushRes.waktuApproveTahap2) updatedT2.waktuApproveTahap2 = pushRes.waktuApproveTahap2;
+    if (pushRes.batasUjianUlangTahap2 != null) updatedT2.batasUjianUlangTahap2 = pushRes.batasUjianUlangTahap2;
+    if (pushRes.statusTahap2) updatedT2.statusTahap2 = pushRes.statusTahap2;
+
+    records[idx] = updatedT2;
+    saveLocal();
+    renderAll();
+
+    if (examinerOnly) {
+      const formCard = document.getElementById('formPenilaianCard');
+      if (formCard) formCard.style.display = 'none';
+      activeRecordNo = null;
+      setFloatingLiveBarVisible(false);
+      showToast(`Hasil Tahap II ${updatedT2.noUjian} (${updatedT2.statusTahap2}) tersimpan & terkunci!`);
+      openLockedResultPopup(updatedT2, true, 2);
+      return;
+    }
+
+    showToast(
+      pushRes && pushRes.printInfo
+        ? `Hasil Tahap II ${updatedT2.noUjian} (${updatedT2.statusTahap2}) tersimpan & siap dicetak di ${pushRes.printInfo.sheetName}!`
+        : `Hasil Tahap II ${updatedT2.noUjian} (${updatedT2.statusTahap2}) telah di-approve & disimpan!`
+    );
+    if (andPrint && !isAbsent) {
+      cetakA5(updatedT2.noUjian, pushRes && pushRes.printInfo ? pushRes.printInfo : null, 2);
+    }
+    return;
+  }
+
   const updated = {
     ...records[idx],
     kesalahan,
@@ -1812,13 +2073,9 @@ async function simpanApproval(andPrint = false) {
     ttd1: sigPad1.toDataUrl(),
     ttd2: '',
     waktuApprove: nowIso,
-    kodeVerifikasi: records[idx].kodeVerifikasi || generateVerifyCode(records[idx].noUjian)
+    kodeVerifikasi: records[idx].kodeVerifikasi || generateVerifyCode(records[idx].noUjian),
+    statusTahap2: status === 'LULUS' ? (records[idx].statusTahap2 || 'MENUNGGU') : (records[idx].statusTahap2 || '')
   };
-
-  const btnSave = document.getElementById('btnApproveSimpan');
-  const btnPrint = document.getElementById('btnApproveCetak');
-  if (btnSave) btnSave.disabled = true;
-  if (btnPrint) btnPrint.disabled = true;
 
   const pushRes = await syncAssessRecord(updated, andPrint && !isAbsent);
 
@@ -1836,6 +2093,7 @@ async function simpanApproval(andPrint = false) {
   if (pushRes.batasUjianUlang != null) updated.batasUjianUlang = pushRes.batasUjianUlang;
   if (pushRes.kodeVerifikasi) updated.kodeVerifikasi = pushRes.kodeVerifikasi;
   if (pushRes.status) updated.status = pushRes.status;
+  if (pushRes.statusTahap2 != null) updated.statusTahap2 = pushRes.statusTahap2;
 
   records[idx] = updated;
   if (updated.kategori === 'R2') {
@@ -1855,7 +2113,7 @@ async function simpanApproval(andPrint = false) {
     activeRecordNo = null;
     setFloatingLiveBarVisible(false);
     showToast(`Hasil ${updated.noUjian} (${updated.status}) telah di-approve, disimpan, & terkunci!`);
-    openLockedResultPopup(updated, true);
+    openLockedResultPopup(updated, true, 1);
     return;
   }
 
@@ -1866,24 +2124,35 @@ async function simpanApproval(andPrint = false) {
   );
 
   if (andPrint && !isAbsent) {
-    cetakA5(updated.noUjian, pushRes && pushRes.printInfo ? pushRes.printInfo : null);
+    cetakA5(updated.noUjian, pushRes && pushRes.printInfo ? pushRes.printInfo : null, 1);
   }
 }
 
-// -------------------- CETAK & PRATINJAU KERTAS A5 (TERPISAH R2 & R4) --------------------
-function buildA5SheetHtml(rec) {
+// -------------------- CETAK & PRATINJAU KERTAS A5 (TAHAP I R2/R4 & TAHAP II RUAS JALAN) --------------------
+function buildA5SheetHtml(rec, tahap = 1) {
+  const isT2 = Number(tahap) === 2;
   const info = getGolonganInfo(rec.golongan);
   const isR2 = rec.kategori === 'R2';
   const cekUrl = buildCekUrl(rec.noUjian);
-  const isLulus = rec.status === 'LULUS';
-  const codeSet = new Set(rec.kesalahan || []);
-  const kesalahanObjs = (rec.kesalahan || []).map((k) => findKesalahanByKode(k)).filter(Boolean);
+  const effStatus = isT2 ? getTahap2Status(rec) : rec.status;
+  const isLulus = effStatus === 'LULUS';
+  const errCodes = isT2 ? (rec.kesalahanTahap2 || []) : (rec.kesalahan || []);
+  const codeSet = new Set(errCodes);
+  const kesalahanObjs = errCodes.map((k) => findKesalahanByKode(k)).filter(Boolean);
+  const approveIso = isT2 ? (rec.waktuApproveTahap2 || rec.waktuApprove || rec.waktuDaftar) : (rec.waktuApprove || rec.waktuDaftar);
   const batasUlang = !isLulus
-    ? (rec.batasUjianUlang || hitungBatasUjianUlang(rec.waktuApprove || rec.waktuDaftar))
+    ? (isT2
+        ? (rec.batasUjianUlangTahap2 || hitungBatasUjianUlang(approveIso))
+        : (rec.batasUjianUlang || hitungBatasUjianUlang(approveIso)))
     : null;
 
   const hasAny = (arr) => arr.some((c) => codeSet.has(c));
-  const materiChecks = isR2
+  const materiChecks = isT2
+    ? (RUBRIK_KESALAHAN.RUAS_JALAN[0]?.items || []).map((it) => ({
+        nama: it.teks,
+        fail: codeSet.has(it.kode)
+      }))
+    : isR2
     ? [
         { nama: 'Uji Pengereman / Keseimbangan (30 km/jam, Kaki Kiri & Tengok Kanan Belakang)', fail: hasAny(['R2-01', 'R2-02', 'R2-03', 'R2-04', 'RD-01', 'RD-02']) },
         { nama: 'Uji U-Turn Menghindari Hambatan (Kaki Tetap di Footstep)', fail: hasAny(['R2-05', 'R2-06', 'RD-03']) },
@@ -1910,7 +2179,7 @@ function buildA5SheetHtml(rec) {
     .join('');
 
   const detailErrors = isLulus
-    ? `<div class="a5-note" style="font-style:italic; text-align:center;">Nihil — Peserta tidak melakukan kesalahan pada seluruh materi ujian praktik ${isR2 ? 'R2' : 'R4'}.</div>`
+    ? `<div class="a5-note" style="font-style:italic; text-align:center;">Nihil — Peserta tidak melakukan kesalahan pada seluruh materi ${isT2 ? 'Ujian Praktik Tahap II (Ruas Jalan Tertentu)' : `ujian praktik Tahap I ${isR2 ? 'R2' : 'R4'}`}.</div>`
     : `<table class="a5-table">
         <thead>
           <tr>
@@ -1927,13 +2196,23 @@ function buildA5SheetHtml(rec) {
         </tbody>
       </table>`;
 
-  const tindakLanjut = isLulus
-    ? `<strong>Keterangan:</strong> Peserta dinyatakan <strong>LULUS</strong> Uji Praktik ${escapeHtml(info.nama)} (${isR2 ? 'R2' : 'R4'}) dan berhak melanjutkan ke tahapan penerbitan/pencetakan SIM sesuai ketentuan Perpol No. 5/2021 jo. Perpol No. 2/2023.`
-    : `<strong>Kesempatan Ujian Ulang:</strong> Sesuai Pasal 19 ayat (4) Perpol No. 5/2021 &amp; Kep/105/VIII/2023 Huruf M, peserta diberi kesempatan ujian ulang maks. <strong>2 (dua) kali</strong> dalam <strong>14 hari kerja</strong> (batas s.d. <strong>${escapeHtml(formatDateID(batasUlang))}</strong>).`;
+  const tindakLanjut = isT2
+    ? (isLulus
+        ? `<strong>Keterangan:</strong> Peserta dinyatakan <strong>LULUS Uji Praktik Tahap I &amp; Tahap II (Ruas Jalan Tertentu)</strong> ${escapeHtml(info.nama)} (${isR2 ? 'R2' : 'R4'}) dan berhak melanjutkan ke loket Pencetakan &amp; Penyerahan SIM sesuai Perpol No. 5/2021 jo. Perpol No. 2/2023.`
+        : `<strong>Kesempatan Ujian Ulang Tahap II:</strong> Sesuai Pasal 19 ayat (4) Perpol No. 5/2021 &amp; Kep/105/VIII/2023 Huruf M, peserta diberi kesempatan ujian ulang maks. <strong>2 (dua) kali</strong> dalam <strong>14 hari kerja</strong> (batas s.d. <strong>${escapeHtml(formatDateID(batasUlang))}</strong>).`)
+    : (isLulus
+        ? `<strong>Keterangan:</strong> Peserta dinyatakan <strong>LULUS Uji Praktik Tahap I (Lapangan)</strong> ${escapeHtml(info.nama)} (${isR2 ? 'R2' : 'R4'}) dan berhak mengikuti <strong>Ujian Praktik Tahap II (Ruas Jalan Tertentu)</strong> sesuai Kep/105/VIII/2023.`
+        : `<strong>Kesempatan Ujian Ulang:</strong> Sesuai Pasal 19 ayat (4) Perpol No. 5/2021 &amp; Kep/105/VIII/2023 Huruf M, peserta diberi kesempatan ujian ulang maks. <strong>2 (dua) kali</strong> dalam <strong>14 hari kerja</strong> (batas s.d. <strong>${escapeHtml(formatDateID(batasUlang))}</strong>).`);
 
-  const reprintFootnote = isPreviousDayRecord(rec)
-    ? `<div style="margin-top:1.5mm; font-size:7.2pt; color:#333;"><em>* Dicetak ulang pada ${escapeHtml(formatDateTimeID(new Date().toISOString()))} sesuai arsip hasil uji praktik sah tanggal ${escapeHtml(formatDateID(rec.waktuApprove || rec.waktuDaftar))}.</em></div>`
+  const reprintFootnote = isPreviousDayRecord({ waktuApprove: approveIso })
+    ? `<div style="margin-top:1.5mm; font-size:7.2pt; color:#333;"><em>* Dicetak ulang pada ${escapeHtml(formatDateTimeID(new Date().toISOString()))} sesuai arsip hasil uji praktik sah tanggal ${escapeHtml(formatDateID(approveIso))}.</em></div>`
     : '';
+
+  const noteText = isT2 ? rec.catatanTahap2 : rec.catatan;
+  const sigName = isT2
+    ? (rec.pengujiTahap2Nama || rec.penguji1Nama || (isR2 ? settings.pengujiR2Default : settings.pengujiR4Default))
+    : (rec.penguji1Nama || (isR2 ? settings.pengujiR2Default : settings.pengujiR4Default));
+  const sigNrp = isT2 ? (rec.pengujiTahap2Nrp || '') : (rec.penguji1Nrp || '');
 
   return `
     <div class="a5-sheet">
@@ -1945,28 +2224,28 @@ function buildA5SheetHtml(rec) {
         </div>
 
         <div class="a5-title">
-          <h2>${escapeHtml(settings.judulA5 || DEFAULT_SETTINGS.judulA5)} — ${isR2 ? 'RODA 2 (R2)' : 'RODA 4 (R4)'}</h2>
-          <small>Dasar: Perpol No. 5/2021 jo. Perpol No. 2/2023 &amp; Kep Kakorlantas Polri No. Kep/105/VIII/2023</small>
+          <h2>${escapeHtml(settings.judulA5 || DEFAULT_SETTINGS.judulA5)} — ${isT2 ? 'TAHAP II (RUAS JALAN TERTENTU)' : (isR2 ? 'TAHAP I RODA 2 (R2)' : 'TAHAP I RODA 4 (R4)')}</h2>
+          <small>Dasar: Perpol No. 5/2021 jo. Perpol No. 2/2023 &amp; Kep Kakorlantas Polri No. Kep/105/VIII/2023${isT2 ? ' Huruf K &amp; L' : ''}</small>
         </div>
 
         <div class="a5-meta-grid">
           <div class="a5-meta-item"><span class="a5-meta-lbl">No. Ujian</span><span class="a5-meta-val">: ${escapeHtml(rec.noUjian)}</span></div>
           <div class="a5-meta-item"><span class="a5-meta-lbl">Golongan SIM</span><span class="a5-meta-val">: ${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</span></div>
           <div class="a5-meta-item"><span class="a5-meta-lbl">Nama Pemohon</span><span class="a5-meta-val">: ${escapeHtml(rec.nama)}</span></div>
-          <div class="a5-meta-item"><span class="a5-meta-lbl">Tahap Ujian</span><span class="a5-meta-val">: ${escapeHtml(rec.permohonan)}</span></div>
-          <div class="a5-meta-item"><span class="a5-meta-lbl">Tanggal / Jam</span><span class="a5-meta-val">: ${formatDateTimeID(rec.waktuApprove || rec.waktuDaftar)}</span></div>
+          <div class="a5-meta-item"><span class="a5-meta-lbl">${isT2 ? 'Hasil Tahap I' : 'Tahap Ujian'}</span><span class="a5-meta-val">: ${escapeHtml(isT2 ? rec.status : rec.permohonan)}</span></div>
+          <div class="a5-meta-item"><span class="a5-meta-lbl">Tanggal / Jam</span><span class="a5-meta-val">: ${formatDateTimeID(approveIso)}</span></div>
           <div class="a5-meta-item"><span class="a5-meta-lbl">Kode Verifikasi</span><span class="a5-meta-val">: ${escapeHtml(rec.kodeVerifikasi || '-')}</span></div>
         </div>
 
         <div class="a5-status-box ${isLulus ? 'lulus' : 'tidak'}">
-          HASIL UJIAN PRAKTIK ${isR2 ? 'R2' : 'R4'}: ${escapeHtml(rec.status)}
+          ${isT2 ? `HASIL UJIAN PRAKTIK TAHAP II (RUAS JALAN): ${escapeHtml(effStatus)}` : `HASIL UJIAN PRAKTIK ${isR2 ? 'R2' : 'R4'}: ${escapeHtml(effStatus)}`}
         </div>
 
         <table class="a5-table">
           <thead>
             <tr>
               <th class="col-no">No</th>
-              <th>${isR2 ? 'Materi Uji Sirkuit Roda 2 (R2)' : 'Materi Uji Lapangan Roda 4 (R4)'}</th>
+              <th>${isT2 ? 'Materi Uji Tahap II — Ruas Jalan Tertentu (11 Indikator)' : (isR2 ? 'Materi Uji Sirkuit Roda 2 (R2)' : 'Materi Uji Lapangan Roda 4 (R4)')}</th>
               <th class="col-status">Status</th>
             </tr>
           </thead>
@@ -1975,7 +2254,7 @@ function buildA5SheetHtml(rec) {
 
         ${detailErrors}
 
-        ${rec.catatan ? `<div class="a5-note"><strong>Catatan Penguji:</strong> ${escapeHtml(rec.catatan)}</div>` : ''}
+        ${noteText ? `<div class="a5-note"><strong>Catatan Penguji:</strong> ${escapeHtml(noteText)}</div>` : ''}
 
         <div class="a5-note" style="background:#f9fafb;">
           ${tindakLanjut}
@@ -1985,10 +2264,10 @@ function buildA5SheetHtml(rec) {
 
       <div class="a5-footer-grid">
         <div class="a5-sig-col" style="flex:1.4;">
-          <div>Disetujui / Penguji ${isR2 ? 'R2' : 'R4'},</div>
-          ${rec.ttd1 ? `<img class="a5-sig-img" src="${rec.ttd1}" alt="TTD Penguji" />` : '<div class="a5-sig-space"></div>'}
-          <div style="font-weight:700; text-decoration:underline;">${escapeHtml(rec.penguji1Nama || (isR2 ? settings.pengujiR2Default : settings.pengujiR4Default))}</div>
-          <div>${rec.penguji1Nrp ? 'NRP ' + escapeHtml(rec.penguji1Nrp) : ''}</div>
+          <div>Disetujui / Penguji ${isT2 ? 'Tahap II' : (isR2 ? 'R2' : 'R4')},</div>
+          ${rec.ttd1 && !isT2 ? `<img class="a5-sig-img" src="${rec.ttd1}" alt="TTD Penguji" />` : '<div class="a5-sig-space"></div>'}
+          <div style="font-weight:700; text-decoration:underline;">${escapeHtml(sigName)}</div>
+          <div>${sigNrp ? 'NRP ' + escapeHtml(sigNrp) : ''}</div>
         </div>
 
         <div class="a5-qr-col">
@@ -2000,17 +2279,20 @@ function buildA5SheetHtml(rec) {
   `;
 }
 
-async function cetakA5(noUjian, preloadedPrintInfo = null) {
+async function cetakA5(noUjian, preloadedPrintInfo = null, tahap = 1) {
   if (isExaminerOnlyMode()) return;
   const rec = findRecordByNo(noUjian);
   if (!rec) return;
+  const isT2 = Number(tahap) === 2;
   const kat = rec.kategori === 'R4' ? 'R4' : 'R2';
-  const html = buildA5SheetHtml(rec);
+  const html = buildA5SheetHtml(rec, isT2 ? 2 : 1);
   document.getElementById('printArea').innerHTML = html;
   document.getElementById('a5PreviewContent').innerHTML = html;
-  document.getElementById('a5ModalTitle').textContent = `📄 Pratinjau Hasil ${kat} (Kertas A5 • 148 × 210 mm)`;
+  document.getElementById('a5ModalTitle').textContent = isT2
+    ? `📄 Pratinjau Hasil Tahap II · Ruas Jalan (Kertas A5 • 148 × 210 mm)`
+    : `📄 Pratinjau Hasil ${kat} Tahap I (Kertas A5 • 148 × 210 mm)`;
 
-  const fallbackLinks = GSHEET_PRINT_URLS[kat];
+  const fallbackLinks = isT2 ? (kat === 'R4' ? GSHEET_PRINT_URLS.T2_R4 : GSHEET_PRINT_URLS.T2_R2) : GSHEET_PRINT_URLS[kat];
   const pdfBtn = document.getElementById('btnPrintGsheetPdf');
   const tabBtn = document.getElementById('btnOpenGsheetTab');
 
@@ -2022,13 +2304,13 @@ async function cetakA5(noUjian, preloadedPrintInfo = null) {
   if (showGsheetBtns) {
     pdfBtn.href = (preloadedPrintInfo && preloadedPrintInfo.pdfPrintUrl) || fallbackLinks.pdfPrintUrl;
     tabBtn.href = (preloadedPrintInfo && preloadedPrintInfo.sheetTabUrl) || fallbackLinks.sheetTabUrl;
-    tabBtn.textContent = `✏️ Buka Sheet Cetak_${kat}`;
+    tabBtn.textContent = isT2 ? `✏️ Buka Sheet Cetak T2_${kat}` : `✏️ Buka Sheet Cetak_${kat}`;
   }
 
   document.getElementById('a5Modal').classList.add('open');
 
   if (showGsheetBtns && !preloadedPrintInfo && settings.gasUrl && authToken) {
-    const res = await syncPreparePrint(rec.noUjian, kat);
+    const res = await syncPreparePrint(rec.noUjian, kat, isT2 ? 2 : 1);
     if (res && res.printInfo) {
       pdfBtn.href = res.printInfo.pdfPrintUrl;
       tabBtn.href = res.printInfo.sheetTabUrl;
@@ -2083,29 +2365,35 @@ function renderTvBoard() {
   tbody.innerHTML = sorted
     .map((r) => {
       const info = getGolonganInfo(r.golongan);
-      const st =
-        r.status === 'LULUS'
-          ? '<span class="badge badge-lulus" style="font-size:0.9rem; padding:6px 14px;">✅ LULUS</span>'
-          : r.status === 'TIDAK LULUS'
-          ? '<span class="badge badge-tidak" style="font-size:0.9rem; padding:6px 14px;">❌ TIDAK LULUS</span>'
-          : r.status === 'TIDAK HADIR'
-          ? '<span class="badge badge-tidak-hadir" style="font-size:0.9rem; padding:6px 14px;">⚪ TIDAK HADIR</span>'
-          : '<span class="badge badge-menunggu" style="font-size:0.9rem; padding:6px 14px;">⏳ SEDANG / MENUNGGU UJI</span>';
-      const ket =
-        r.status === 'LULUS'
-          ? 'Silakan menuju loket pencetakan SIM'
-          : r.status === 'TIDAK LULUS'
-          ? `${(r.kesalahan || []).length} kesalahan • Ambil lembar A5 / cek QR`
-          : r.status === 'TIDAK HADIR'
-          ? 'Tidak hadir pada pemanggilan uji praktik'
-          : 'Harap bersiap di ruang tunggu lapangan uji';
+      const t2St = getTahap2Status(r);
+      let st;
+      let ket;
+      if (r.status === 'LULUS' && t2St === 'LULUS') {
+        st = '<span class="badge badge-lulus" style="font-size:0.9rem; padding:6px 14px;">✅ LULUS T1 &amp; T2</span>';
+        ket = 'Lulus Tahap I & II • Silakan menuju loket pencetakan SIM';
+      } else if (r.status === 'LULUS' && t2St === 'TIDAK LULUS') {
+        st = '<span class="badge badge-tidak" style="font-size:0.9rem; padding:6px 14px;">❌ TIDAK LULUS T2</span>';
+        ket = `T1 Lulus • T2 ${(r.kesalahanTahap2 || []).length} kesalahan`;
+      } else if (r.status === 'LULUS') {
+        st = '<span class="badge badge-lulus" style="font-size:0.9rem; padding:6px 14px;">✅ LULUS TAHAP I</span>';
+        ket = 'Lulus Tahap I • Menunggu Ujian Tahap II (Ruas Jalan)';
+      } else if (r.status === 'TIDAK LULUS') {
+        st = '<span class="badge badge-tidak" style="font-size:0.9rem; padding:6px 14px;">❌ TIDAK LULUS</span>';
+        ket = `${(r.kesalahan || []).length} kesalahan • Ambil lembar A5 / cek QR`;
+      } else if (r.status === 'TIDAK HADIR') {
+        st = '<span class="badge badge-tidak-hadir" style="font-size:0.9rem; padding:6px 14px;">⚪ TIDAK HADIR</span>';
+        ket = 'Tidak hadir pada pemanggilan uji praktik';
+      } else {
+        st = '<span class="badge badge-menunggu" style="font-size:0.9rem; padding:6px 14px;">⏳ MENUNGGU UJI</span>';
+        ket = 'Harap bersiap di ruang tunggu lapangan uji';
+      }
       return `
         <tr>
           <td><strong style="color:#facc15;">${escapeHtml(r.noUjian)}</strong></td>
           <td><strong>${escapeHtml(r.nama)}</strong></td>
           <td>${escapeHtml(info.nama)} (${escapeHtml(r.kategori)})</td>
           <td>${st}</td>
-          <td>${r.waktuApprove ? formatDateTimeID(r.waktuApprove) : '-'}</td>
+          <td>${(r.waktuApproveTahap2 || r.waktuApprove) ? formatDateTimeID(r.waktuApproveTahap2 || r.waktuApprove) : '-'}</td>
           <td style="color:#cbd5e1; font-size:0.88rem;">${ket}</td>
         </tr>`;
     })
@@ -2174,6 +2462,9 @@ function renderRekap() {
     for (const k of r.kesalahan || []) {
       freq[k] = (freq[k] || 0) + 1;
     }
+    for (const k of r.kesalahanTahap2 || []) {
+      freq[k] = (freq[k] || 0) + 1;
+    }
   }
   const top = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 6);
   const topBox = document.getElementById('topMistakesList');
@@ -2208,32 +2499,46 @@ function renderRekap() {
   tbody.innerHTML = rekapSource
     .map((r) => {
       const info = getGolonganInfo(r.golongan);
+      const t2St = getTahap2Status(r);
       const stBadge =
         r.status === 'LULUS'
-          ? '<span class="badge badge-lulus">LULUS</span>'
+          ? '<span class="badge badge-lulus">T1: LULUS</span>'
           : r.status === 'TIDAK LULUS'
-          ? '<span class="badge badge-tidak">TIDAK LULUS</span>'
+          ? '<span class="badge badge-tidak">T1: TIDAK LULUS</span>'
           : r.status === 'TIDAK HADIR'
-          ? '<span class="badge badge-tidak-hadir">TIDAK HADIR</span>'
-          : '<span class="badge badge-menunggu">MENUNGGU</span>';
-      const canPrint = !examinerOnly && (r.status === 'LULUS' || r.status === 'TIDAK LULUS');
+          ? '<span class="badge badge-tidak-hadir">T1: TIDAK HADIR</span>'
+          : '<span class="badge badge-menunggu">T1: MENUNGGU</span>';
+      const t2Badge = t2St
+        ? (t2St === 'LULUS'
+            ? ' <span class="badge badge-lulus">T2: LULUS</span>'
+            : t2St === 'TIDAK LULUS'
+            ? ' <span class="badge badge-tidak">T2: TIDAK LULUS</span>'
+            : t2St === 'TIDAK HADIR'
+            ? ' <span class="badge badge-tidak-hadir">T2: TIDAK HADIR</span>'
+            : ' <span class="badge badge-menunggu">T2: MENUNGGU</span>')
+        : '';
+      const canPrintT1 = !examinerOnly && (r.status === 'LULUS' || r.status === 'TIDAK LULUS');
+      const canPrintT2 = !examinerOnly && r.status === 'LULUS' && (t2St === 'LULUS' || t2St === 'TIDAK LULUS');
       const actionBtn = examinerOnly
         ? (r.status === 'MENUNGGU'
-            ? `<button type="button" class="btn btn-outline btn-sm" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">✏️ Nilai</button>`
-            : `<button type="button" class="btn btn-locked btn-sm" data-action="locked-info" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai</button>`)
+            ? `<button type="button" class="btn btn-outline btn-sm" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">✏️ Nilai T1</button>`
+            : t2St === 'MENUNGGU'
+            ? `<button type="button" class="btn btn-primary btn-sm" data-action="nilai-t2" data-no="${escapeHtml(r.noUjian)}">🛣️ Nilai T2</button>`
+            : `<button type="button" class="btn btn-locked btn-sm" data-action="${t2St ? 'locked-info-t2' : 'locked-info'}" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai</button>`)
         : `<button type="button" class="btn btn-outline btn-sm" data-action="cek-hasil" data-no="${escapeHtml(r.noUjian)}">👁️ Detail</button>`;
       return `
         <tr>
           <td><strong>${escapeHtml(r.noUjian)}</strong></td>
           <td>${escapeHtml(r.nama)}</td>
           <td>${escapeHtml(info.nama)} (${escapeHtml(r.kategori)})</td>
-          <td>${stBadge}</td>
-          <td>${(r.kesalahan || []).length}</td>
-          <td style="font-size:0.8rem;">${escapeHtml(r.penguji1Nama || '-')}</td>
+          <td>${stBadge}${t2Badge}</td>
+          <td>${(r.kesalahan || []).length}${t2St && t2St !== 'MENUNGGU' ? ` / T2:${(r.kesalahanTahap2 || []).length}` : ''}</td>
+          <td style="font-size:0.8rem;">${escapeHtml(r.pengujiTahap2Nama || r.penguji1Nama || '-')}</td>
           <td>
             <div class="btn-group">
               ${actionBtn}
-              ${canPrint ? `<button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-no="${escapeHtml(r.noUjian)}">🖨️ A5</button>` : ''}
+              ${canPrintT1 ? `<button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-tahap="1" data-no="${escapeHtml(r.noUjian)}">🖨️ T1</button>` : ''}
+              ${canPrintT2 ? `<button type="button" class="btn btn-success btn-sm" data-action="cetak-a5" data-tahap="2" data-no="${escapeHtml(r.noUjian)}">🖨️ T2</button>` : ''}
             </div>
           </td>
         </tr>`;
@@ -2244,25 +2549,33 @@ function renderRekap() {
     rekapCards.innerHTML = rekapSource
       .map((r) => {
         const info = getGolonganInfo(r.golongan);
+        const t2St = getTahap2Status(r);
         const statusKey =
-          r.status === 'LULUS'
+          (r.status === 'LULUS' && t2St === 'LULUS')
             ? 'is-lulus'
-            : r.status === 'TIDAK LULUS'
+            : (r.status === 'TIDAK LULUS' || t2St === 'TIDAK LULUS')
             ? 'is-tidak'
-            : r.status === 'TIDAK HADIR'
+            : (r.status === 'TIDAK HADIR' || t2St === 'TIDAK HADIR')
             ? 'is-tidak-hadir'
+            : r.status === 'LULUS'
+            ? 'is-lulus'
             : 'is-menunggu';
         const stBadge =
           r.status === 'LULUS'
-            ? '<span class="badge badge-lulus">LULUS</span>'
+            ? '<span class="badge badge-lulus">T1: LULUS</span>'
             : r.status === 'TIDAK LULUS'
-            ? `<span class="badge badge-tidak">TIDAK LULUS (${(r.kesalahan || []).length})</span>`
+            ? `<span class="badge badge-tidak">T1: TIDAK (${(r.kesalahan || []).length})</span>`
             : r.status === 'TIDAK HADIR'
-            ? '<span class="badge badge-tidak-hadir">TIDAK HADIR</span>'
-            : '<span class="badge badge-menunggu">MENUNGGU</span>';
+            ? '<span class="badge badge-tidak-hadir">T1: ABSEN</span>'
+            : '<span class="badge badge-menunggu">T1: MENUNGGU</span>';
+        const t2Line = t2St
+          ? ` • Tahap II: <strong>${escapeHtml(t2St)}${t2St === 'TIDAK LULUS' ? ` (${(r.kesalahanTahap2 || []).length})` : ''}</strong>`
+          : '';
         const cardBtn = r.status === 'MENUNGGU'
-          ? `<button type="button" class="btn btn-primary q-card-btn" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">✏️ Nilai Peserta</button>`
-          : `<button type="button" class="btn btn-locked q-card-btn" data-action="locked-info" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai • Lihat Status</button>`;
+          ? `<button type="button" class="btn btn-primary q-card-btn" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">✏️ Nilai Tahap I</button>`
+          : t2St === 'MENUNGGU'
+          ? `<button type="button" class="btn btn-primary q-card-btn" data-action="nilai-t2" data-no="${escapeHtml(r.noUjian)}">🛣️ Nilai Tahap II (Ruas Jalan)</button>`
+          : `<button type="button" class="btn btn-locked q-card-btn" data-action="${t2St ? 'locked-info-t2' : 'locked-info'}" data-no="${escapeHtml(r.noUjian)}">🔒 Sudah Dinilai • Lihat Status</button>`;
         return `
           <article class="q-card ${statusKey}">
             <div class="q-card-top">
@@ -2273,7 +2586,7 @@ function renderRekap() {
               ${stBadge}
             </div>
             <div class="q-card-name">${escapeHtml(r.nama)}</div>
-            <div class="q-card-meta">Kesalahan: <strong>${(r.kesalahan || []).length}</strong> • Penguji: ${escapeHtml(r.penguji1Nama || '-')}</div>
+            <div class="q-card-meta">Salah T1: <strong>${(r.kesalahan || []).length}</strong>${t2Line}</div>
             <div class="q-card-actions">${cardBtn}</div>
           </article>`;
       })
@@ -2288,9 +2601,11 @@ function exportCsv() {
   }
   const headers = [
     'No_Ujian', 'Nama_Pemohon', 'Golongan_SIM', 'Kategori_R2_R4', 'Jenis_Permohonan',
-    'No_WA', 'Waktu_Daftar', 'Status_Hasil', 'Jumlah_Kesalahan', 'Kode_Kesalahan',
-    'Rincian_Kesalahan', 'Catatan_Penguji', 'Penguji_I', 'NRP_Penguji_I',
-    'Waktu_Approve', 'Batas_Ujian_Ulang_14HK', 'Kode_Verifikasi'
+    'No_WA', 'Waktu_Daftar', 'Status_Hasil_T1', 'Jumlah_Kesalahan_T1', 'Kode_Kesalahan_T1',
+    'Rincian_Kesalahan_T1', 'Catatan_Penguji_T1', 'Penguji_I', 'NRP_Penguji_I',
+    'Waktu_Approve_T1', 'Batas_Ujian_Ulang_14HK', 'Kode_Verifikasi',
+    'Status_Tahap_II', 'Jumlah_Kesalahan_T2', 'Kode_Kesalahan_T2', 'Catatan_T2',
+    'Penguji_T2', 'Waktu_Approve_T2', 'Batas_Ujian_Ulang_T2_14HK'
   ];
 
   const rows = records.map((r) => {
@@ -2303,12 +2618,16 @@ function exportCsv() {
     const batas = r.status === 'TIDAK LULUS'
       ? (r.batasUjianUlang || formatDateID(hitungBatasUjianUlang(r.waktuApprove || r.waktuDaftar)))
       : '';
+    const t2St = getTahap2Status(r);
     return [
       r.noUjian, r.nama, r.golongan, r.kategori, r.permohonan,
       r.hp || '', r.waktuDaftar, r.status, (r.kesalahan || []).length,
       (r.kesalahan || []).join(', '), rincian, r.catatan || '',
       r.penguji1Nama || '', r.penguji1Nrp || '',
-      r.waktuApprove || '', batas, r.kodeVerifikasi || ''
+      r.waktuApprove || '', batas, r.kodeVerifikasi || '',
+      t2St, (r.kesalahanTahap2 || []).length, (r.kesalahanTahap2 || []).join(', '),
+      r.catatanTahap2 || '', r.pengujiTahap2Nama || '', r.waktuApproveTahap2 || '',
+      r.batasUjianUlangTahap2 || ''
     ];
   });
 
@@ -2373,12 +2692,18 @@ document.addEventListener('click', (e) => {
       openCekHasil(no);
     }
   } else if (action === 'nilai') {
-    bukaFormNilai(no);
+    bukaFormNilai(no, 1);
+  } else if (action === 'nilai-t2') {
+    bukaFormNilai(no, 2);
   } else if (action === 'locked-info') {
     const rec = findRecordByNo(no);
-    if (rec) openLockedResultPopup(rec, false);
+    if (rec) openLockedResultPopup(rec, false, 1);
+  } else if (action === 'locked-info-t2') {
+    const rec = findRecordByNo(no);
+    if (rec) openLockedResultPopup(rec, false, 2);
   } else if (action === 'cetak-a5') {
-    cetakA5(no);
+    const tahap = Number(btn.dataset.tahap) === 2 ? 2 : 1;
+    cetakA5(no, null, tahap);
   } else if (action === 'share-wa') {
     shareWhatsApp(no);
   } else if (action === 'open-login-popup') {
@@ -2444,6 +2769,17 @@ document.addEventListener('DOMContentLoaded', () => {
   // Kategori filter pills
   document.querySelectorAll('#kategoriFilterPills .filter-pill').forEach((btn) => {
     btn.addEventListener('click', () => setKategoriFilter(btn.dataset.kat));
+  });
+
+  // Tahap I / Tahap II Switcher (Penilaian Penguji)
+  document.querySelectorAll('#pengujiTahapSwitcher .tahap-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activePengujiTahap = Number(btn.dataset.tahap) === 2 ? 2 : 1;
+      document.querySelectorAll('#pengujiTahapSwitcher .tahap-btn').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      renderAntrean();
+    });
   });
 
   // Status filter chips (Semua / Menunggu / Sudah Dinilai)
@@ -2690,7 +3026,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=30';
+    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=32';
     navigator.serviceWorker.register(swUrl).catch(() => {});
   }
 
