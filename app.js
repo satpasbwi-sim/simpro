@@ -1051,6 +1051,7 @@ async function handleDaftarSubmit(e) {
   }
 
   const info = getGolonganInfo(golongan);
+  const isRegTahap2 = permohonan === 'Ujian Praktik Tahap II';
   const rec = {
     noUjian,
     nama,
@@ -1059,10 +1060,10 @@ async function handleDaftarSubmit(e) {
     permohonan,
     hp,
     waktuDaftar: new Date().toISOString(),
-    status: 'MENUNGGU',
+    status: isRegTahap2 ? 'LULUS' : 'MENUNGGU',
     kesalahan: [],
     sertakanRuasJalan: false,
-    catatan: '',
+    catatan: isRegTahap2 ? 'Pendaftaran Ujian Praktik Tahap II (Ruas Jalan Tertentu)' : '',
     penguji1Nama: '',
     penguji1Nrp: '',
     penguji2Nama: '',
@@ -1070,7 +1071,14 @@ async function handleDaftarSubmit(e) {
     ttd1: '',
     ttd2: '',
     waktuApprove: '',
-    kodeVerifikasi: ''
+    kodeVerifikasi: '',
+    statusTahap2: isRegTahap2 ? 'MENUNGGU' : '',
+    kesalahanTahap2: [],
+    catatanTahap2: '',
+    pengujiTahap2Nama: '',
+    pengujiTahap2Nrp: '',
+    waktuApproveTahap2: '',
+    batasUjianUlangTahap2: ''
   };
 
   if (submitBtn) {
@@ -1104,6 +1112,8 @@ async function handleDaftarSubmit(e) {
   }
 
   if (srvRes.waktuDaftar) rec.waktuDaftar = srvRes.waktuDaftar;
+  if (srvRes.status) rec.status = srvRes.status;
+  if (srvRes.statusTahap2 != null) rec.statusTahap2 = srvRes.statusTahap2;
   if (pengujiUnlocked) {
     records = [rec, ...records.filter((r) => r.noUjian.toUpperCase() !== noUjian)];
     saveLocal();
@@ -1112,13 +1122,16 @@ async function handleDaftarSubmit(e) {
   lastLookupRecord = { ...rec, hp: '' };
 
   const cekUrl = buildCekUrl(noUjian);
+  const isT2Success = isRegTahap2 || srvRes.isTahap2Queue;
   box.style.display = 'block';
   box.innerHTML = `
     <div class="alert alert-ok" style="display:flex; gap:14px; align-items:center; justify-content:space-between; flex-wrap:wrap;">
       <div style="flex:1; min-width:200px;">
-        <strong>✅ Pendaftaran Berhasil!</strong><br/>
+        <strong>✅ ${isT2Success ? 'Pendaftaran Ujian Tahap II Berhasil!' : 'Pendaftaran Berhasil!'}</strong><br/>
         No. Ujian: <strong>${escapeHtml(noUjian)}</strong> • ${escapeHtml(nama)} (${escapeHtml(info.nama)} / ${escapeHtml(info.kategori)})<br/>
-        <small>Silakan menuju lapangan uji praktik ${escapeHtml(info.kategori)}. Simpan / screenshot <strong>No. Ujian</strong> Anda — setelah dinilai penguji, cek hasil di menu <strong>Cek Hasil Peserta</strong> atau scan QR di samping.</small>
+        <small>${isT2Success
+          ? `Silakan menuju lokasi <strong>Ujian Praktik Tahap II (Ruas Jalan Tertentu) ${escapeHtml(info.kategori)}</strong>. Simpan / screenshot <strong>No. Ujian</strong> Anda — setelah dinilai penguji, cek hasil di menu <strong>Cek Hasil Peserta</strong> atau scan QR di samping.`
+          : `Silakan menuju lapangan uji praktik ${escapeHtml(info.kategori)}. Simpan / screenshot <strong>No. Ujian</strong> Anda — setelah dinilai penguji, cek hasil di menu <strong>Cek Hasil Peserta</strong> atau scan QR di samping.`}</small>
         <div class="btn-group" style="margin-top:8px;">
           <button type="button" class="btn btn-primary btn-sm" data-action="cek-hasil" data-no="${escapeHtml(noUjian)}">Lihat Status Saya</button>
         </div>
@@ -3026,7 +3039,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=32';
+    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=33';
     navigator.serviceWorker.register(swUrl).catch(() => {});
   }
 

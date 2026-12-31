@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=32" />
+  <link rel="stylesheet" href="./styles.css?v=33" />
 </head>
 <body>
   <!-- TOPBAR -->
@@ -115,6 +115,12 @@
                         <span class="gol-opt-sub">· Uji ke-1</span>
                       </span>
                     </button>
+                    <button type="button" class="gol-option" role="option" aria-selected="false" data-action="pick-permohonan" data-val="Ujian Praktik Tahap II" data-label="Ujian Praktik Tahap II · Ruas Jalan">
+                      <span class="gol-opt-main">
+                        <span class="gol-opt-name">Ujian Praktik Tahap II</span>
+                        <span class="gol-opt-sub">· Ruas Jalan</span>
+                      </span>
+                    </button>
                     <button type="button" class="gol-option" role="option" aria-selected="false" data-action="pick-permohonan" data-val="Peningkatan Golongan" data-label="Peningkatan Golongan · Naik Gol.">
                       <span class="gol-opt-main">
                         <span class="gol-opt-name">Peningkatan Golongan</span>
@@ -142,6 +148,7 @@
                   </div>
                   <select id="regPermohonan" class="sr-only-select" required tabindex="-1" aria-hidden="true">
                     <option value="SIM Baru">SIM Baru (Uji ke-1)</option>
+                    <option value="Ujian Praktik Tahap II">Ujian Praktik Tahap II (Ruas Jalan Tertentu)</option>
                     <option value="Peningkatan Golongan">Peningkatan Golongan</option>
                     <option value="Ujian Ulang ke-1">Ujian Ulang ke-1 (14 Hari Kerja)</option>
                     <option value="Ujian Ulang ke-2">Ujian Ulang ke-2 (Kesempatan Terakhir)</option>
@@ -712,8 +719,8 @@
 
   <div class="toast no-print" id="toast"></div>
 
-  <script src="./qr.js?v=32"></script>
-  <script src="./rubrik.js?v=32"></script>
-  <script src="./app.js?v=32"></script>
+  <script src="./qr.js?v=33"></script>
+  <script src="./rubrik.js?v=33"></script>
+  <script src="./app.js?v=33"></script>
 </body>
 </html>

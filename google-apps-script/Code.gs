@@ -785,6 +785,7 @@ function doPost(e) {
         return jsonOut_({ ok: false, error: 'Golongan SIM tidak dikenali.' });
       }
       const permohonan = String(rec.permohonan || 'SIM Baru').trim().slice(0, 60);
+      const isRegTahap2 = permohonan.toLowerCase().indexOf('tahap ii') !== -1;
       const hpNorm = normalizePhone_(rec.hp || '');
 
       const values = sh.getDataRange().getValues();
@@ -793,7 +794,51 @@ function doPost(e) {
       // Cek duplikasi No_Ujian (cegah overwrite hasil penilaian & jaga riwayat audit!)
       for (let i = 1; i < values.length; i++) {
         if (String(values[i][colMap.noUjian] || '').trim().toUpperCase() === targetNo) {
-          const existingStatus = String(values[i][colMap.status] || 'MENUNGGU').trim();
+          const existingStatus = String(values[i][colMap.status] || 'MENUNGGU').trim().toUpperCase();
+          const existingStatusT2 = String(values[i][colMap.statusTahap2] || '').trim().toUpperCase();
+
+          // Jika mendaftar Ujian Tahap II dengan No_Ujian yang sudah LULUS Tahap I
+          if (isRegTahap2 && existingStatus === 'LULUS') {
+            if (existingStatusT2 === 'LULUS') {
+              return jsonOut_({
+                ok: false,
+                code: 'ALREADY_PASSED_T2',
+                error: 'Nomor Ujian ' + targetNo + ' sudah dinyatakan LULUS Tahap I & Tahap II.'
+              });
+            }
+            if (existingStatusT2 === 'TIDAK LULUS' || existingStatusT2 === 'TIDAK HADIR') {
+              return jsonOut_({
+                ok: false,
+                code: 'DUPLICATE_RETEST_T2',
+                suggestedNo: targetNo.slice(0, 25) + '-T2U1',
+                error: 'Nomor Ujian ' + targetNo + ' sudah tercatat pada Tahap II (' + existingStatusT2 + '). Untuk ujian ulang Tahap II tanpa menimpa riwayat lama, gunakan nomor baru misalnya ' + targetNo.slice(0, 25) + '-T2U1.'
+              });
+            }
+            // Cek apakah baris masih dalam sesi aktif hari ini; jika ya pastikan Status Tahap II = MENUNGGU
+            const refIso = values[i][colMap.waktuApprove] ? formatWibIso_(values[i][colMap.waktuApprove]) : (values[i][colMap.waktuDaftar] ? formatWibIso_(values[i][colMap.waktuDaftar]) : '');
+            const refMs = refIso ? new Date(refIso).getTime() : 0;
+            if (refMs >= getSessionCutoffWibMs_()) {
+              if (existingStatusT2 !== 'MENUNGGU') {
+                sh.getRange(i + 1, colMap.statusTahap2 + 1).setValue('MENUNGGU');
+              }
+              return jsonOut_({
+                ok: true,
+                isTahap2Queue: true,
+                noUjian: targetNo,
+                waktuDaftar: refIso || formatWibIso_(new Date()),
+                kategori: String(values[i][colMap.kategori] || kategori),
+                status: 'LULUS',
+                statusTahap2: 'MENUNGGU'
+              });
+            }
+            return jsonOut_({
+              ok: false,
+              code: 'PREV_DAY_T2',
+              suggestedNo: targetNo.slice(0, 27) + '-T2',
+              error: 'Nomor Ujian ' + targetNo + ' adalah arsip Lulus Tahap I sesi sebelumnya. Untuk masuk antrean Ujian Tahap II hari ini tanpa menimpa riwayat lama, klik gunakan nomor ' + targetNo.slice(0, 27) + '-T2.'
+            });
+          }
+
           if (existingStatus === 'TIDAK LULUS' || existingStatus === 'TIDAK HADIR') {
             return jsonOut_({
               ok: false,
@@ -819,11 +864,11 @@ function doPost(e) {
       newRow[colMap.permohonan] = safeTextCell_(permohonan, false);
       newRow[colMap.hp] = safeTextCell_(hpNorm, true);
       newRow[colMap.waktuDaftar] = safeTextCell_(waktuDaftarWib, true);
-      newRow[colMap.status] = 'MENUNGGU';
+      newRow[colMap.status] = isRegTahap2 ? 'LULUS' : 'MENUNGGU';
       newRow[colMap.jumlahKesalahan] = 0;
       newRow[colMap.kodeKesalahan] = '';
       newRow[colMap.ruasJalan] = 'TIDAK';
-      newRow[colMap.catatan] = '';
+      newRow[colMap.catatan] = isRegTahap2 ? 'Pendaftaran Ujian Praktik Tahap II (Ruas Jalan Tertentu)' : '';
       newRow[colMap.penguji1Nama] = '';
       newRow[colMap.penguji1Nrp] = '';
       newRow[colMap.penguji2Nama] = '';
@@ -831,13 +876,24 @@ function doPost(e) {
       newRow[colMap.waktuApprove] = '';
       newRow[colMap.batasUlang] = '';
       newRow[colMap.kodeVerifikasi] = '';
+      newRow[colMap.statusTahap2] = isRegTahap2 ? 'MENUNGGU' : '';
+      newRow[colMap.jumlahKesalahanTahap2] = 0;
+      newRow[colMap.kodeKesalahanTahap2] = '';
+      newRow[colMap.catatanTahap2] = '';
+      newRow[colMap.pengujiTahap2Nama] = '';
+      newRow[colMap.pengujiTahap2Nrp] = '';
+      newRow[colMap.waktuApproveTahap2] = '';
+      newRow[colMap.batasUlangTahap2] = '';
 
       sh.appendRow(newRow);
       return jsonOut_({
         ok: true,
+        isTahap2Queue: isRegTahap2,
         noUjian: targetNo,
         waktuDaftar: waktuDaftarWib,
-        kategori: kategori
+        kategori: kategori,
+        status: isRegTahap2 ? 'LULUS' : 'MENUNGGU',
+        statusTahap2: isRegTahap2 ? 'MENUNGGU' : ''
       });
     }
 
