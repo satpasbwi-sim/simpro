@@ -1032,7 +1032,7 @@ async function renderCekHasil(noQuery) {
     detailHtml = `
       <div class="alert alert-ok">
         <strong>Selamat!</strong> Anda tidak melakukan kesalahan pada seluruh materi uji praktik <strong>${escapeHtml(info.nama)}</strong> (0 pelanggaran).<br/>
-        Silakan menuju loket/tahapan selanjutnya (Pencetakan &amp; Penyerahan SIM) dengan menunjukkan lembar A5 atau kartu digital ini.
+        Silakan tunjukkan kepada petugas uji praktik untuk dicetak bukti lulus ini dan selanjutnya menuju loket (Pencetakan &amp; Penyerahan SIM) untuk mengambil SIM.
       </div>`;
   } else {
     const batasUlang = rec.batasUjianUlang || hitungBatasUjianUlang(rec.waktuApprove || rec.waktuDaftar);
@@ -1056,13 +1056,6 @@ async function renderCekHasil(noQuery) {
   }
 
   const cekUrl = buildCekUrl(rec.noUjian);
-  const canPrint = rec.status === 'LULUS' || rec.status === 'TIDAK LULUS';
-  const waBtn = canPrint
-    ? `<button type="button" class="btn btn-success btn-sm" data-action="share-wa" data-no="${escapeHtml(rec.noUjian)}">💬 Bagikan via WhatsApp</button>`
-    : '';
-  const printBtn = canPrint
-    ? `<button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-no="${escapeHtml(rec.noUjian)}">🖨️ Cetak Hasil (A5)</button>`
-    : '';
 
   out.innerHTML = `
     <div class="card">
@@ -1092,11 +1085,6 @@ async function renderCekHasil(noQuery) {
       ${detailHtml}
 
       ${rec.catatan ? `<div class="alert alert-info" style="margin-top:10px;"><strong>Catatan Penguji:</strong> ${escapeHtml(rec.catatan)}</div>` : ''}
-
-      <div class="btn-group" style="margin-top:14px;">
-        ${printBtn}
-        ${waBtn}
-      </div>
     </div>
   `;
 }
@@ -2189,7 +2177,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    navigator.serviceWorker.register('./sw.js?v=23').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=24').catch(() => {});
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {
