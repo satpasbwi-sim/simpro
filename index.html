@@ -7,7 +7,7 @@
   <title>SIMPRO — Sistem Penilaian Praktik SIM Online | Satpas Polresta Banyuwangi</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=24" />
+  <link rel="stylesheet" href="./styles.css?v=25" />
 </head>
 <body>
   <!-- TOPBAR -->
@@ -172,10 +172,10 @@
     <section class="tab-panel" id="tab-cek-hasil">
       <div class="card">
         <div class="card-title">Cek Hasil Uji Praktik SIM (Mandiri Pemohon)</div>
-        <p class="card-sub">Masukkan Nomor Ujian Anda atau scan QR Code pada lembar A5 untuk melihat status kelulusan, rincian evaluasi kesalahan, dan jadwal ujian ulang.</p>
+        <p class="card-sub" id="cekHasilSub">Masukkan Nomor Ujian Anda atau scan QR Code pada lembar A5 untuk melihat status kelulusan, rincian evaluasi kesalahan, dan jadwal ujian ulang.</p>
 
         <form id="formCekHasil" class="input-row" style="max-width:540px;">
-          <input type="text" id="cekNoInput" placeholder="Masukkan No. Ujian (mis. UP-2026-001)" maxlength="30" required />
+          <input type="text" id="cekNoInput" placeholder="Masukkan No. Ujian (mis. UP-2026-001)" maxlength="60" required />
           <button type="submit" class="btn btn-primary">Cek Hasil</button>
         </form>
       </div>
@@ -619,8 +619,8 @@
 
   <div class="toast no-print" id="toast"></div>
 
-  <script src="./qr.js?v=24"></script>
-  <script src="./rubrik.js?v=24"></script>
-  <script src="./app.js?v=24"></script>
+  <script src="./qr.js?v=25"></script>
+  <script src="./rubrik.js?v=25"></script>
+  <script src="./app.js?v=25"></script>
 </body>
 </html>

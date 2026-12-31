@@ -36,6 +36,7 @@ const GSHEET_PRINT_URLS = {
 
 let records = [];
 let lastLookupRecord = null;
+let historySearchCache = [];
 let settings = { ...DEFAULT_SETTINGS };
 let authToken = '';
 let pengujiUnlocked = false;
@@ -47,6 +48,28 @@ let sigPad1 = null;
 
 function isExaminerOnlyMode() {
   return activeMode === 'penguji-r2' || activeMode === 'penguji-r4';
+}
+
+function isAdminOfficerMode() {
+  return pengujiUnlocked && activeMode !== 'pemohon' && !isExaminerOnlyMode();
+}
+
+function getWibDateKeyFromIso(iso) {
+  const d = iso ? new Date(iso) : new Date();
+  if (isNaN(d.getTime())) return '';
+  const wib = new Date(d.getTime() + 7 * 60 * 60 * 1000);
+  const y = wib.getUTCFullYear();
+  const m = String(wib.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(wib.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function isPreviousDayRecord(rec) {
+  const refIso = rec && (rec.waktuApprove || rec.waktuDaftar);
+  if (!refIso) return false;
+  const recDay = getWibDateKeyFromIso(refIso);
+  const todayDay = getWibDateKeyFromIso(new Date().toISOString());
+  return Boolean(recDay && todayDay && recDay < todayDay);
 }
 
 // -------------------- UTILITIES --------------------
@@ -133,6 +156,8 @@ function findRecordByNo(noUjian) {
   if (!key) return null;
   const inList = records.find((r) => r.noUjian.toUpperCase() === key);
   if (inList) return inList;
+  const inHistory = historySearchCache.find((r) => r.noUjian.toUpperCase() === key);
+  if (inHistory) return inHistory;
   if (lastLookupRecord && lastLookupRecord.noUjian.toUpperCase() === key) {
     return lastLookupRecord;
   }
@@ -295,8 +320,21 @@ function updateOfficerGatesUI() {
   show('rekapContent', pengujiUnlocked);
 
   // Tombol kunci hanya tampil di mode admin/default (disembunyikan di Mode Pemohon serta SIMPRO R2 & R4)
-  const showTopLock = pengujiUnlocked && activeMode !== 'pemohon' && activeMode !== 'penguji-r2' && activeMode !== 'penguji-r4';
+  const showTopLock = isAdminOfficerMode();
   show('btnTopLock', showTopLock, 'inline-flex');
+
+  // Sesuaikan petunjuk pencarian Tab Cek Hasil Peserta untuk Petugas Admin vs Pemohon
+  const cekInp = document.getElementById('cekNoInput');
+  const cekSub = document.getElementById('cekHasilSub');
+  if (cekInp && cekSub) {
+    if (isAdminOfficerMode()) {
+      cekInp.placeholder = 'Cari No. Ujian atau Nama Pemohon (semua tanggal)...';
+      cekSub.textContent = 'Mode Petugas Admin: Masukkan No. Ujian atau Nama Pemohon (termasuk riwayat hari/tanggal sebelumnya) untuk verifikasi dan cetak ulang lembar hasil A5.';
+    } else {
+      cekInp.placeholder = 'Masukkan No. Ujian (mis. UP-2026-001)';
+      cekSub.textContent = 'Masukkan Nomor Ujian Anda atau scan QR Code pada lembar A5 untuk melihat status kelulusan, rincian evaluasi kesalahan, dan jadwal ujian ulang.';
+    }
+  }
 }
 
 async function loginWithPin(pin) {
@@ -329,10 +367,13 @@ async function lockPengujiSession(silent = false) {
   activeRecordNo = null;
   saveAuthToken('');
   records = [];
+  historySearchCache = [];
   saveLocal();
 
   const formCard = document.getElementById('formPenilaianCard');
   if (formCard) formCard.style.display = 'none';
+  const cekOut = document.getElementById('cekHasilOutput');
+  if (cekOut) cekOut.innerHTML = '';
 
   updateOfficerGatesUI();
   renderAll();
@@ -466,6 +507,33 @@ async function syncLookupRecord(noUjian) {
     console.warn('Lookup server gagal:', err);
   }
   return undefined; // undefined menandakan offline/network error
+}
+
+async function syncSearchHistoryAll(query) {
+  if (!settings.gasUrl || !authToken || !isAdminOfficerMode()) return null;
+  const q = String(query || '').trim().toUpperCase();
+  if (!q) return [];
+  try {
+    const res = await fetch(`${settings.gasUrl}?action=list&scope=all&token=${encodeURIComponent(authToken)}`);
+    const json = await res.json();
+    if (json && json.authError) {
+      await lockPengujiSession(true);
+      showToast('Sesi petugas berakhir. Silakan login PIN kembali.');
+      return null;
+    }
+    if (json && json.ok && Array.isArray(json.records)) {
+      if (json.settings) applyServerSettings(json.settings);
+      historySearchCache = json.records;
+      return json.records.filter(
+        (r) =>
+          String(r.noUjian || '').toUpperCase().includes(q) ||
+          String(r.nama || '').toUpperCase().includes(q)
+      );
+    }
+  } catch (err) {
+    console.warn('Pencarian riwayat penuh gagal:', err);
+  }
+  return undefined;
 }
 
 async function syncPullAll(silent = false) {
@@ -928,7 +996,7 @@ async function handleDaftarSubmit(e) {
       <div style="flex:1; min-width:200px;">
         <strong>✅ Pendaftaran Berhasil!</strong><br/>
         No. Ujian: <strong>${escapeHtml(noUjian)}</strong> • ${escapeHtml(nama)} (${escapeHtml(info.nama)} / ${escapeHtml(info.kategori)})<br/>
-        <small>Silakan menuju lapangan uji praktik ${escapeHtml(info.kategori)}. Setelah dinilai penguji, cek hasil Anda di menu <strong>Cek Hasil Peserta</strong> atau scan QR di samping.</small>
+        <small>Silakan menuju lapangan uji praktik ${escapeHtml(info.kategori)}. Simpan / screenshot <strong>No. Ujian</strong> Anda — setelah dinilai penguji, cek hasil di menu <strong>Cek Hasil Peserta</strong> atau scan QR di samping.</small>
         <div class="btn-group" style="margin-top:8px;">
           <button type="button" class="btn btn-primary btn-sm" data-action="cek-hasil" data-no="${escapeHtml(noUjian)}">Lihat Status Saya</button>
         </div>
@@ -957,35 +1025,68 @@ function openCekHasil(noUjian) {
   renderCekHasil(noUjian);
 }
 
-async function renderCekHasil(noQuery) {
+async function renderCekHasil(noQuery, preselectedRec = null) {
   const q = String(noQuery || '').trim().toUpperCase();
   const out = document.getElementById('cekHasilOutput');
-  if (!q) {
+  if (!q && !preselectedRec) {
     out.innerHTML = '';
     return;
   }
 
-  if (!NO_UJIAN_REGEX.test(q)) {
+  const adminMode = isAdminOfficerMode();
+  let rec = preselectedRec;
+
+  if (!rec) {
+    if (!adminMode && !NO_UJIAN_REGEX.test(q)) {
+      out.innerHTML = `
+        <div class="card">
+          <div class="alert alert-warn" style="margin:0;">
+            Format Nomor Ujian tidak valid. Pastikan hanya berisi huruf, angka, atau tanda hubung.
+          </div>
+        </div>`;
+      return;
+    }
+
+    if (adminMode && q.length < 2) {
+      out.innerHTML = `
+        <div class="card">
+          <div class="alert alert-warn" style="margin:0;">
+            Ketik minimal 2 karakter No. Ujian atau Nama Pemohon untuk mencari di arsip Google Sheets.
+          </div>
+        </div>`;
+      return;
+    }
+
     out.innerHTML = `
       <div class="card">
-        <div class="alert alert-warn" style="margin:0;">
-          Format Nomor Ujian tidak valid. Pastikan hanya berisi huruf, angka, atau tanda hubung.
-        </div>
+        <div class="alert alert-info" style="margin:0;">🔎 Mencari hasil ujian <strong>${escapeHtml(q)}</strong> dari server Satpas...</div>
       </div>`;
-    return;
-  }
 
-  out.innerHTML = `
-    <div class="card">
-      <div class="alert alert-info" style="margin:0;">🔎 Mencari hasil ujian <strong>${escapeHtml(q)}</strong> dari server Satpas...</div>
-    </div>`;
+    // 1. Jika format cocok No. Ujian, cek lookup cepat 24/7 terlebih dahulu
+    if (NO_UJIAN_REGEX.test(q)) {
+      const lookedUp = await syncLookupRecord(q);
+      if (lookedUp === undefined) {
+        rec = findRecordByNo(q);
+      } else if (lookedUp) {
+        // Perkaya dengan data lokal/arsip petugas bila ada (mis. NRP penguji)
+        const cached = findRecordByNo(lookedUp.noUjian);
+        rec = cached ? { ...lookedUp, penguji1Nrp: cached.penguji1Nrp || lookedUp.penguji1Nrp || '' } : lookedUp;
+        lastLookupRecord = rec;
+      }
+    }
 
-  // Prioritaskan lookup langsung ke Google Sheets (mencari SELURUH riwayat 24/7 tanpa terpengaruh reset 16.00 WIB!)
-  let rec = await syncLookupRecord(q);
-  if (rec === undefined) {
-    // Offline fallback: cek cache lokal jika ada
-    rec = findRecordByNo(q);
-  } else if (rec) {
+    // 2. Khusus Petugas Admin: jika tidak ditemukan lewat exact No. Ujian (mis. mencari berdasarkan NAMA atau sebagian No. Ujian lintas tanggal), cari ke seluruh riwayat Google Sheets
+    if (!rec && adminMode) {
+      const matches = await syncSearchHistoryAll(q);
+      if (matches && matches.length === 1) {
+        rec = matches[0];
+        lastLookupRecord = rec;
+      } else if (matches && matches.length > 1) {
+        renderAdminHistoryMatches(q, matches);
+        return;
+      }
+    }
+  } else {
     lastLookupRecord = rec;
   }
 
@@ -993,13 +1094,16 @@ async function renderCekHasil(noQuery) {
     out.innerHTML = `
       <div class="card">
         <div class="alert alert-warn" style="margin:0;">
-          Nomor Ujian <strong>${escapeHtml(q)}</strong> tidak ditemukan. Pastikan penulisan benar lalu coba lagi.
+          ${adminMode
+            ? `Data peserta dengan kata kunci <strong>${escapeHtml(q)}</strong> tidak ditemukan pada seluruh riwayat Google Sheets.`
+            : `Nomor Ujian <strong>${escapeHtml(q)}</strong> tidak ditemukan. Pastikan penulisan benar lalu coba lagi.`}
         </div>
       </div>`;
     return;
   }
 
   const info = getGolonganInfo(rec.golongan);
+  const isPrevDay = isPreviousDayRecord(rec);
   const heroClass =
     rec.status === 'LULUS'
       ? 'lulus'
@@ -1016,6 +1120,13 @@ async function renderCekHasil(noQuery) {
       : rec.status === 'TIDAK HADIR'
       ? '⚪ PESERTA TIDAK HADIR'
       : '⏳ MENUNGGU PENILAIAN PENGUJI';
+
+  const archiveNoticeHtml = adminMode && isPrevDay && (rec.status === 'LULUS' || rec.status === 'TIDAK LULUS')
+    ? `<div class="alert alert-info">
+         <strong>📅 Arsip Riwayat Lintas Hari (Terverifikasi Google Sheets):</strong><br/>
+         Hasil ujian ini berasal dari tanggal <strong>${escapeHtml(formatDateID(rec.waktuApprove || rec.waktuDaftar))}</strong>. Cocokkan identitas e-KTP pemohon sebelum melakukan cetak ulang lembar A5.
+       </div>`
+    : '';
 
   let detailHtml = '';
   if (rec.status === 'MENUNGGU') {
@@ -1036,11 +1147,16 @@ async function renderCekHasil(noQuery) {
       </div>`;
   } else {
     const batasUlang = rec.batasUjianUlang || hitungBatasUjianUlang(rec.waktuApprove || rec.waktuDaftar);
+    const batasKey = typeof batasUlang === 'string' ? batasUlang.slice(0, 10) : getWibDateKeyFromIso(batasUlang.toISOString());
+    const todayKey = getWibDateKeyFromIso(new Date().toISOString());
+    const isExpiredRetest = Boolean(batasKey && todayKey && todayKey > batasKey);
     const kesalahanItems = (rec.kesalahan || []).map((kode) => findKesalahanByKode(kode)).filter(Boolean);
     detailHtml = `
       <div class="alert alert-warn">
         <strong>Informasi Ujian Ulang (Perpol 5/2021 Pasal 19 ayat 4 &amp; Kep/105/VIII/2023 Huruf M):</strong><br/>
-        Anda diberikan kesempatan mengikuti ujian praktik ulang paling banyak <strong>2 (dua) kali</strong> dalam tenggang waktu <strong>14 hari kerja</strong>, paling lambat sampai dengan: <strong>${escapeHtml(formatDateID(batasUlang))}</strong>.
+        ${isExpiredRetest
+          ? `⚠️ Masa tenggang ujian praktik ulang <strong>14 hari kerja</strong> telah berakhir pada <strong>${escapeHtml(formatDateID(batasUlang))}</strong>. Pemohon wajib mendaftar ulang dari awal sesuai ketentuan yang berlaku.`
+          : `Anda diberikan kesempatan mengikuti ujian praktik ulang paling banyak <strong>2 (dua) kali</strong> dalam tenggang waktu <strong>14 hari kerja</strong>, paling lambat sampai dengan: <strong>${escapeHtml(formatDateID(batasUlang))}</strong>.`}
       </div>
       <h4 style="color:var(--navy); margin:12px 0 8px;">Rincian Kesalahan yang Dilanggar &amp; Saran Perbaikan (${kesalahanItems.length} poin):</h4>
       ${kesalahanItems
@@ -1056,6 +1172,12 @@ async function renderCekHasil(noQuery) {
   }
 
   const cekUrl = buildCekUrl(rec.noUjian);
+  const canAdminPrint = adminMode && (rec.status === 'LULUS' || rec.status === 'TIDAK LULUS');
+  const adminPrintBarHtml = canAdminPrint
+    ? `<div class="btn-group" style="margin-top:14px;">
+         <button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-no="${escapeHtml(rec.noUjian)}">🖨️ ${isPrevDay ? 'Cetak Ulang Hasil (A5)' : 'Cetak Hasil (A5)'}</button>
+       </div>`
+    : '';
 
   out.innerHTML = `
     <div class="card">
@@ -1064,6 +1186,8 @@ async function renderCekHasil(noQuery) {
         <h2>${heroLabel}</h2>
         <div style="margin-top:4px; font-size:0.95rem;">No. Ujian: <strong>${escapeHtml(rec.noUjian)}</strong> • ${escapeHtml(rec.nama)}</div>
       </div>
+
+      ${archiveNoticeHtml}
 
       <div class="grid-2" style="margin-bottom:14px;">
         <div>
@@ -1085,6 +1209,67 @@ async function renderCekHasil(noQuery) {
       ${detailHtml}
 
       ${rec.catatan ? `<div class="alert alert-info" style="margin-top:10px;"><strong>Catatan Penguji:</strong> ${escapeHtml(rec.catatan)}</div>` : ''}
+
+      ${adminPrintBarHtml}
+    </div>
+  `;
+}
+
+function renderAdminHistoryMatches(query, matches) {
+  const out = document.getElementById('cekHasilOutput');
+  if (!out) return;
+  const shown = matches.slice(0, 30);
+  out.innerHTML = `
+    <div class="card">
+      <div class="card-title">
+        <span>🗂️ Arsip Riwayat Google Sheets ("${escapeHtml(query)}")</span>
+        <span class="badge badge-r2">${matches.length} data ditemukan</span>
+      </div>
+      <p class="card-sub">Menampilkan data lintas tanggal dari arsip Google Sheets. Pilih peserta untuk melihat detail atau langsung cetak ulang A5:</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>No. Ujian</th>
+              <th>Nama Pemohon</th>
+              <th>Gol. SIM</th>
+              <th>Tanggal Ujian</th>
+              <th>Status</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${shown
+              .map((r) => {
+                const info = getGolonganInfo(r.golongan);
+                const stBadge =
+                  r.status === 'LULUS'
+                    ? '<span class="badge badge-lulus">LULUS</span>'
+                    : r.status === 'TIDAK LULUS'
+                    ? '<span class="badge badge-tidak">TIDAK LULUS</span>'
+                    : r.status === 'TIDAK HADIR'
+                    ? '<span class="badge badge-tidak-hadir">TIDAK HADIR</span>'
+                    : '<span class="badge badge-menunggu">MENUNGGU</span>';
+                const canPrint = r.status === 'LULUS' || r.status === 'TIDAK LULUS';
+                return `
+                  <tr>
+                    <td><strong>${escapeHtml(r.noUjian)}</strong></td>
+                    <td>${escapeHtml(r.nama)}</td>
+                    <td><span class="badge ${r.kategori === 'R2' ? 'badge-r2' : 'badge-r4'}">${escapeHtml(info.nama)}</span></td>
+                    <td style="font-size:0.8rem;">${escapeHtml(formatDateTimeID(r.waktuApprove || r.waktuDaftar))}</td>
+                    <td>${stBadge}</td>
+                    <td>
+                      <div class="btn-group">
+                        <button type="button" class="btn btn-outline btn-sm" data-action="cek-hasil-history" data-no="${escapeHtml(r.noUjian)}">👁️ Detail</button>
+                        ${canPrint ? `<button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-no="${escapeHtml(r.noUjian)}">🖨️ A5</button>` : ''}
+                      </div>
+                    </td>
+                  </tr>`;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </div>
     </div>
   `;
 }
@@ -1502,6 +1687,10 @@ function buildA5SheetHtml(rec) {
     ? `<strong>Keterangan:</strong> Peserta dinyatakan <strong>LULUS</strong> Uji Praktik ${escapeHtml(info.nama)} (${isR2 ? 'R2' : 'R4'}) dan berhak melanjutkan ke tahapan penerbitan/pencetakan SIM sesuai ketentuan Perpol No. 5/2021 jo. Perpol No. 2/2023.`
     : `<strong>Kesempatan Ujian Ulang:</strong> Sesuai Pasal 19 ayat (4) Perpol No. 5/2021 &amp; Kep/105/VIII/2023 Huruf M, peserta diberi kesempatan ujian ulang maks. <strong>2 (dua) kali</strong> dalam <strong>14 hari kerja</strong> (batas s.d. <strong>${escapeHtml(formatDateID(batasUlang))}</strong>).`;
 
+  const reprintFootnote = isPreviousDayRecord(rec)
+    ? `<div style="margin-top:1.5mm; font-size:7.2pt; color:#333;"><em>* Dicetak ulang pada ${escapeHtml(formatDateTimeID(new Date().toISOString()))} sesuai arsip hasil uji praktik sah tanggal ${escapeHtml(formatDateID(rec.waktuApprove || rec.waktuDaftar))}.</em></div>`
+    : '';
+
   return `
     <div class="a5-sheet">
       <div>
@@ -1546,6 +1735,7 @@ function buildA5SheetHtml(rec) {
 
         <div class="a5-note" style="background:#f9fafb;">
           ${tindakLanjut}
+          ${reprintFootnote}
         </div>
       </div>
 
@@ -1878,6 +2068,15 @@ document.addEventListener('click', (e) => {
     closePermohonanMenu();
   } else if (action === 'cek-hasil') {
     openCekHasil(no);
+  } else if (action === 'cek-hasil-history') {
+    const rec = findRecordByNo(no);
+    if (rec) {
+      const inp = document.getElementById('cekNoInput');
+      if (inp) inp.value = rec.noUjian;
+      renderCekHasil(rec.noUjian, rec);
+    } else {
+      openCekHasil(no);
+    }
   } else if (action === 'nilai') {
     bukaFormNilai(no);
   } else if (action === 'locked-info') {
@@ -2177,7 +2376,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    navigator.serviceWorker.register('./sw.js?v=24').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=25').catch(() => {});
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {

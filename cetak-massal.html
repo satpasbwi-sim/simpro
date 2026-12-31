@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Cetak Massal A5 — SIMPRO Satpas Polresta Banyuwangi</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=24" />
+  <link rel="stylesheet" href="./styles.css?v=25" />
   <style>
     .batch-bar {
       background: linear-gradient(135deg, #081d38, #134074);
@@ -99,6 +99,10 @@
           <button type="button" class="btn btn-primary btn-block" id="btnReloadData">🔄 Muat Ulang GSheet</button>
         </div>
       </div>
+      <div class="input-row" style="margin-top:10px;">
+        <input type="text" id="fCari" placeholder="🔍 Cari cepat No. Ujian atau Nama Pemohon (otomatis cari semua tanggal)..." autocomplete="off" />
+        <button type="button" class="btn btn-outline btn-sm" id="btnResetCari" style="white-space:nowrap;">Reset Cari</button>
+      </div>
       <div id="statusMsg" class="alert alert-info" style="margin:12px 0 0;">Memuat data terbaru dari Google Sheets...</div>
     </div>
   </section>
@@ -132,8 +136,8 @@
   <!-- Area Cetak A5 Multi-Halaman -->
   <section id="printArea" aria-label="Area Cetak Massal A5"></section>
 
-  <script src="./qr.js?v=24"></script>
-  <script src="./rubrik.js?v=24"></script>
+  <script src="./qr.js?v=25"></script>
+  <script src="./rubrik.js?v=25"></script>
   <script>
     const GAS_URL = 'https://script.google.com/macros/s/AKfycbx1VIrTmG13f1SU8WO-uI4Dk5sPZ1xj6YdYzRE_aCsD3gilm4JrumzeIPuxY4mtyysWVA/exec';
     const AUTH_TOKEN_KEY = 'simpro_session_token_v2';
@@ -159,6 +163,21 @@
     function fmtDateTime(iso) {
       if (!iso) return '-';
       return new Date(iso).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function getWibDateKey(iso) {
+      const d = iso ? new Date(iso) : new Date();
+      if (isNaN(d.getTime())) return '';
+      const wib = new Date(d.getTime() + 7 * 60 * 60 * 1000);
+      return `${wib.getUTCFullYear()}-${String(wib.getUTCMonth() + 1).padStart(2, '0')}-${String(wib.getUTCDate()).padStart(2, '0')}`;
+    }
+
+    function isPrevDay(rec) {
+      const ref = rec && (rec.waktuApprove || rec.waktuDaftar);
+      if (!ref) return false;
+      const recKey = getWibDateKey(ref);
+      const todayKey = getWibDateKey(new Date().toISOString());
+      return Boolean(recKey && todayKey && recKey < todayKey);
     }
 
     function fmtDate(d) {
@@ -243,6 +262,10 @@
         ? `<strong>Keterangan:</strong> Peserta dinyatakan <strong>LULUS</strong> Uji Praktik ${esc(info.nama)} (${isR2 ? 'R2' : 'R4'}) dan berhak melanjutkan ke tahapan penerbitan/pencetakan SIM di ${esc(activeSettings.namaSatpas)}.`
         : `<strong>Kesempatan Ujian Ulang:</strong> Sesuai Pasal 19 ayat (4) Perpol No. 5/2021 &amp; Kep/105/VIII/2023 Huruf M, peserta diberi kesempatan ujian ulang maks. <strong>2 (dua) kali</strong> dalam <strong>14 hari kerja</strong> (batas s.d. <strong>${esc(fmtDate(batasUlang))}</strong>).`;
 
+      const reprintNote = isPrevDay(rec)
+        ? `<div style="margin-top:1.5mm; font-size:7.2pt; color:#333;"><em>* Dicetak ulang pada ${esc(fmtDateTime(new Date().toISOString()))} sesuai arsip hasil uji praktik sah tanggal ${esc(fmtDate(rec.waktuApprove || rec.waktuDaftar))}.</em></div>`
+        : '';
+
       const defPenguji = isR2 ? activeSettings.pengujiR2Default : activeSettings.pengujiR4Default;
 
       return `
@@ -272,7 +295,7 @@
             </table>
             ${detailErrors}
             ${rec.catatan ? `<div class="a5-note"><strong>Catatan Penguji:</strong> ${esc(rec.catatan)}</div>` : ''}
-            <div class="a5-note" style="background:#f9fafb;">${tindak}</div>
+            <div class="a5-note" style="background:#f9fafb;">${tindak}${reprintNote}</div>
           </div>
           <div class="a5-footer-grid">
             <div class="a5-sig-col" style="flex:1.4;">
@@ -293,16 +316,21 @@
       const tgl = document.getElementById('fTgl').value;
       const kat = document.getElementById('fKat').value;
       const st = document.getElementById('fStatus').value;
-      const today = new Date().toLocaleDateString('en-CA');
+      const cari = (document.getElementById('fCari')?.value || '').trim().toUpperCase();
+      const todayWib = getWibDateKey(new Date().toISOString());
 
       const list = allRecords.filter((r) => {
         if (r.status === 'MENUNGGU' || r.status === 'TIDAK HADIR') return false;
         if (kat !== 'SEMUA' && r.kategori !== kat) return false;
         if (st !== 'SEMUA' && r.status !== st) return false;
-        if (tgl === 'HARI INI') {
+        if (cari) {
+          const matchNo = String(r.noUjian || '').toUpperCase().includes(cari);
+          const matchNama = String(r.nama || '').toUpperCase().includes(cari);
+          if (!matchNo && !matchNama) return false;
+        } else if (tgl === 'HARI INI') {
           const ref = r.waktuApprove || r.waktuDaftar;
-          const d = ref ? new Date(ref).toLocaleDateString('en-CA') : '';
-          if (d !== today) return false;
+          const d = ref ? getWibDateKey(ref) : '';
+          if (d !== todayWib) return false;
         }
         return true;
       });
@@ -375,6 +403,12 @@
 
       ['fTgl', 'fKat', 'fStatus'].forEach((id) => {
         document.getElementById(id).addEventListener('change', renderFiltered);
+      });
+      document.getElementById('fCari')?.addEventListener('input', renderFiltered);
+      document.getElementById('btnResetCari')?.addEventListener('click', () => {
+        const inp = document.getElementById('fCari');
+        if (inp) inp.value = '';
+        renderFiltered();
       });
       document.getElementById('btnReloadData').addEventListener('click', loadData);
       document.getElementById('btnDoPrintAll').addEventListener('click', () => {
