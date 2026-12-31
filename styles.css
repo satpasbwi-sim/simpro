@@ -2697,8 +2697,18 @@ tr:hover td {
 #rekapGrid2 { align-items: start; }
 .gol-trigger { min-height: 44px; }
 input[type="checkbox"] { flex: none; }
-#cardQuickLinks .btn-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
-#cardQuickLinks .btn { min-height: 40px; }
+.tautan-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.tautan-grid .btn { min-height: 48px; justify-content: center; text-align: center; text-decoration: none; }
+.tautan-judul { margin-top: 16px; }
+.aksi-seimbang { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+.aksi-seimbang .btn { min-height: 48px; justify-content: center; }
+.aksi-penuh { grid-column: 1 / -1; }
+.cetak-opsi { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 10px; }
+.cetak-opsi > div { min-width: 0; }
+.papan-info { margin: 6px 0 0; color: #e2e8f0; font-size: 0.88rem; font-weight: 600; }
+.papan-alat { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.papan-alat > .pill, .papan-alat > .btn { min-height: 44px; }
+.papan-tanggal { min-width: 220px; }
 
 @media (max-width: 820px) {
   .grid-4:has(> .stat-card) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -2738,7 +2748,13 @@ input[type="checkbox"] { flex: none; }
   .status-chip { gap: 4px; padding: 8px 4px; }
   .card-title > .btn-group, #formSettings > .btn-group, .batch-bar .btn-group { width: 100%; }
   .card-title > .btn-group .btn, #formSettings > .btn-group .btn, .batch-bar .btn-group .btn { flex: 1 1 auto; min-height: 40px; }
-  #cardQuickLinks .btn-group { grid-template-columns: 1fr 1fr; }
+  .tautan-grid { grid-template-columns: 1fr 1fr; }
+  .tautan-grid .btn, .aksi-seimbang .btn { padding: 8px 6px; font-size: 0.82rem; white-space: nowrap; }
+  .papan-alat { width: 100%; }
+  .papan-tanggal { flex: 1 1 100%; }
+  .papan-alat > .pill, .papan-alat > .btn { flex: 1; justify-content: center; }
+  .cetak-opsi { grid-template-columns: 1fr 1fr; }
+  .cetak-opsi > :first-child { grid-column: 1 / -1; }
   .tv-board { padding: 16px; }
   .toast { left: 14px; right: 14px; bottom: 14px; text-align: center; }
 

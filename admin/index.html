@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="../styles.css?v=42" />
+  <link rel="stylesheet" href="../styles.css?v=43" />
 </head>
 <body>
   <!-- TOPBAR -->
@@ -28,12 +28,6 @@
         </div>
       </div>
       <div class="status-pills">
-        <span class="pill" id="syncStatusPill" style="display:none;">
-          <span class="pill-dot" id="syncDot"></span>
-          <span id="syncText">Terhubung Google Sheets</span>
-        </span>
-        <a class="btn btn-outline btn-sm" id="btnTopQrPemohon" href="../qr-pemohon.html" style="background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.3); text-decoration:none;">📱 QR Pemohon</a>
-        <button type="button" class="btn btn-outline btn-sm" id="btnTopLock" style="display:none; background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.3);" title="Kunci Sesi Petugas">🔒 Kunci</button>
         <button class="btn btn-gold btn-sm" id="btnInstallPwa" style="display:none;">+ Install Aplikasi</button>
       </div>
     </div>
@@ -409,8 +403,10 @@
           <div>
             <h2 style="color:#facc15; font-size:1.35rem; letter-spacing:0.5px;">📋 HASIL UJIAN PRAKTIK SIM</h2>
             <small style="color:#94a3b8;">Satpas Polresta Banyuwangi - Pokja Praktik SIM • Pengumuman Langsung &amp; Transparan</small>
+            <p id="papanInfo" class="papan-info" role="status"></p>
           </div>
-          <div class="btn-group">
+          <div class="papan-alat">
+            <div class="papan-tanggal"><input type="hidden" id="papanTanggal" value="HARI INI" /></div>
             <span class="pill" id="tvClock">--:--:--</span>
             <button class="btn btn-gold btn-sm" id="btnFullscreenTv">⛶ Layar Penuh</button>
           </div>
@@ -506,25 +502,9 @@
 
         <div class="card" id="cardSettings">
           <div class="card-title">⚙️ Pengaturan</div>
-          <p class="card-sub">Atur kop dan judul lembar A5, nama penguji, serta PIN.</p>
+          <p class="card-sub">Atur nama penguji dan PIN.</p>
 
           <form id="formSettings">
-            <div class="form-group">
-              <label for="setKop1">Kop Cetak A5 Baris 1</label>
-              <input type="text" id="setKop1" placeholder="KEPOLISIAN NEGARA REPUBLIK INDONESIA" />
-            </div>
-            <div class="form-group">
-              <label for="setNamaSatpas">Nama Instansi / Kop Baris 2</label>
-              <input type="text" id="setNamaSatpas" placeholder="Satpas Polresta Banyuwangi - Pokja Praktik SIM" />
-            </div>
-            <div class="form-group">
-              <label for="setAlamatSatpas">Sub-Kop / Alamat Satpas (Cetak A5)</label>
-              <input type="text" id="setAlamatSatpas" placeholder="Jl. Brawijaya No. 21 Banyuwangi • Pelayanan Uji Praktik SIM" />
-            </div>
-            <div class="form-group">
-              <label for="setJudulA5">Judul Lembar Cetak A5</label>
-              <input type="text" id="setJudulA5" placeholder="LEMBAR HASIL PENILAIAN UJIAN PRAKTIK SIM" />
-            </div>
             <div class="grid-2">
               <div class="form-group">
                 <label for="setPengujiR2Default">Nama Penguji R2 Default</label>
@@ -555,9 +535,10 @@
                 <input type="url" id="setGasUrl" placeholder="https://script.google.com/macros/s/...../exec" />
               </div>
             </div>
-            <div class="btn-group">
+            <div class="aksi-seimbang">
               <button type="submit" class="btn btn-primary">Simpan Pengaturan</button>
               <button type="button" class="btn btn-outline" id="btnTestGas">Uji Koneksi Sheets</button>
+              <button type="button" class="btn btn-outline aksi-penuh" id="btnTopLock">🔒 Kunci SIMPRO Admin</button>
             </div>
           </form>
         </div>
@@ -566,19 +547,19 @@
       <!-- Akses Cepat Versi PWA & Poster QR -->
       <div class="card" id="cardQuickLinks">
         <div class="card-title">🔗 Tautan Cepat</div>
-        <p class="card-sub">Buka QR pendaftaran, aplikasi penguji, serta Sheet dan template cetak A5 (T1 = Tahap I, T2 = Tahap II).</p>
-        <div class="btn-group">
-          <a class="btn btn-gold btn-sm" href="../cetak-massal.html" style="text-decoration:none;">🖨️ Cetak Massal</a>
-          <a class="btn btn-gold btn-sm" href="../qr-pemohon.html" style="text-decoration:none;">📱 QR Pemohon</a>
-          <a class="btn btn-primary btn-sm" href="../r2/" style="text-decoration:none;">🏍️ SIMPRO R2</a>
-          <a class="btn btn-primary btn-sm" href="../r4/" style="text-decoration:none; background:#4c1d95;">🚗 SIMPRO R4</a>
-          <a class="btn btn-success btn-sm" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=83680773" target="_blank" rel="noopener" style="text-decoration:none;">📊 Sheet A5 T1 R2</a>
-          <a class="btn btn-success btn-sm" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=385669909" target="_blank" rel="noopener" style="text-decoration:none; background:#0f766e;">📊 Sheet A5 T1 R4</a>
-          <a class="btn btn-success btn-sm" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=908614975" target="_blank" rel="noopener" style="text-decoration:none; background:#1d4ed8;">📊 Sheet A5 T2 R2</a>
-          <a class="btn btn-success btn-sm" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=708281921" target="_blank" rel="noopener" style="text-decoration:none; background:#4338ca;">📊 Sheet A5 T2 R4</a>
-          <a class="btn btn-outline btn-sm" href="https://docs.google.com/document/d/1Z2gE8kJPncgCuZtPwe7KNY4X4t-9XCVdNJA4fpcidlo/edit" target="_blank" rel="noopener" style="text-decoration:none;">📄 Template R2</a>
-          <a class="btn btn-outline btn-sm" href="https://docs.google.com/document/d/1wRRqRul8DYzcKXNDQSfDoKb_gmi_zmvAgKP2d5LeHGk/edit" target="_blank" rel="noopener" style="text-decoration:none;">📄 Template R4</a>
-          <a class="btn btn-outline btn-sm" href="https://drive.google.com/drive/folders/18HEgZi1EHv2IJSELIJINFzUPIdimqsZ7" target="_blank" rel="noopener" style="text-decoration:none;">📁 Folder Drive</a>
+        <p class="card-sub">Aplikasi dan halaman SIMPRO</p>
+        <div class="tautan-grid">
+          <a class="btn btn-primary" href="../r2/">🏍️ SIMPRO R2</a>
+          <a class="btn btn-primary" href="../r4/">🚗 SIMPRO R4</a>
+          <a class="btn btn-primary" href="../qr-pemohon.html">📱 QR Pemohon</a>
+          <a class="btn btn-primary" href="../cetak-massal.html">🖨️ Cetak Massal</a>
+        </div>
+        <p class="card-sub tautan-judul">Lembar cetak A5 di Google Sheets</p>
+        <div class="tautan-grid">
+          <a class="btn btn-outline" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=83680773" target="_blank" rel="noopener">📊 Tahap I R2</a>
+          <a class="btn btn-outline" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=385669909" target="_blank" rel="noopener">📊 Tahap I R4</a>
+          <a class="btn btn-outline" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=908614975" target="_blank" rel="noopener">📊 Tahap II R2</a>
+          <a class="btn btn-outline" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=708281921" target="_blank" rel="noopener">📊 Tahap II R4</a>
         </div>
       </div>
       </div>
@@ -641,6 +622,33 @@
         <label>Tanggal Ujian</label>
         <div id="kalenderCetak"></div>
 
+        <div class="cetak-opsi">
+          <div>
+            <label for="batchTahap">Tahap Ujian</label>
+            <select id="batchTahap">
+              <option value="SEMUA">Tahap I &amp; II</option>
+              <option value="1">Tahap I</option>
+              <option value="2">Tahap II</option>
+            </select>
+          </div>
+          <div>
+            <label for="batchKategori">Kategori</label>
+            <select id="batchKategori">
+              <option value="ALL">R2 &amp; R4</option>
+              <option value="R2">SIM R2</option>
+              <option value="R4">SIM R4</option>
+            </select>
+          </div>
+          <div>
+            <label for="batchStatus">Status</label>
+            <select id="batchStatus">
+              <option value="ASSESSED">Semua Dinilai</option>
+              <option value="LULUS">Lulus</option>
+              <option value="TIDAK LULUS">Tidak Lulus</option>
+            </select>
+          </div>
+        </div>
+
         <div id="panelCetakPeserta">
           <label for="cetakPesertaCari">Cari peserta</label>
           <input type="text" id="cetakPesertaCari" placeholder="No. Ujian atau nama" autocomplete="off" />
@@ -649,32 +657,6 @@
         </div>
 
         <div id="panelCetakMassal" hidden>
-          <div>
-          <div class="form-group" style="margin:0;">
-            <label for="batchTahap">Tahap Ujian</label>
-            <select id="batchTahap">
-              <option value="1">Tahap I (Lapangan)</option>
-              <option value="2">Tahap II (Ruas Jalan)</option>
-              <option value="SEMUA">Tahap I &amp; II</option>
-            </select>
-          </div>
-          <div class="form-group" style="margin:0;">
-            <label for="batchKategori">Kategori</label>
-            <select id="batchKategori">
-              <option value="ALL">Semua (R2 &amp; R4)</option>
-              <option value="R2">Roda 2 (R2)</option>
-              <option value="R4">Roda 4 (R4)</option>
-            </select>
-          </div>
-          <div class="form-group" style="margin:0;">
-            <label for="batchStatus">Status Kelulusan</label>
-            <select id="batchStatus">
-              <option value="ASSESSED">Semua Sudah Dinilai</option>
-              <option value="LULUS">LULUS saja</option>
-              <option value="TIDAK LULUS">TIDAK LULUS saja</option>
-            </select>
-          </div>
-          </div>
           <p class="card-sub" id="batchCountBadge" role="status" style="margin:12px 0;"></p>
           <button type="button" class="btn btn-primary btn-block" id="btnCetakMassalA5">🖨️ Cetak Semua</button>
         </div>
@@ -716,11 +698,11 @@
 
   <div class="toast no-print" id="toast"></div>
 
-  <script>window.APP_PRESET = {"mode":"admin","assetBase":"../","swUrl":"./sw.js?v=42"};</script>
-  <script src="../qr.js?v=42"></script>
-  <script src="../rubrik.js?v=42"></script>
-  <script src="../a5.js?v=42"></script>
-  <script src="../kalender.js?v=42"></script>
-  <script src="../app.js?v=42"></script>
+  <script>window.APP_PRESET = {"mode":"admin","assetBase":"../","swUrl":"./sw.js?v=43"};</script>
+  <script src="../qr.js?v=43"></script>
+  <script src="../rubrik.js?v=43"></script>
+  <script src="../a5.js?v=43"></script>
+  <script src="../kalender.js?v=43"></script>
+  <script src="../app.js?v=43"></script>
 </body>
 </html>

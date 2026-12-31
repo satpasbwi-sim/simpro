@@ -170,6 +170,7 @@ function getManualClearMs() {
 
 function purgeExpiredDailyRecords(notify = false) {
   const before = records.length;
+  simpanKeArsip(records);
   records = records.filter((r) => {
     // Jangan buang nilai yang belum terkirim atau lembar yang sedang diisi penguji
     if (r.noUjian === activeRecordNo || isPendingAssessment(r.noUjian)) return true;
@@ -516,6 +517,7 @@ function applyServerRecords(serverRecords) {
     }));
   const terbuka = activeRecordNo && records.find((r) => r.noUjian === activeRecordNo);
   if (terbuka && !fresh.some((r) => r.noUjian === activeRecordNo)) fresh.push(terbuka);
+  simpanKeArsip(records);
   records = overlayPending(fresh)
     .sort((a, b) => String(b.waktuDaftar || '').localeCompare(String(a.waktuDaftar || '')));
 }
@@ -912,7 +914,10 @@ function switchTab(tabId) {
   updateOfficerGatesUI();
   const showFloat = tabId === 'penguji' && pengujiUnlocked && Boolean(activeRecordNo);
   setFloatingLiveBarVisible(showFloat);
-  if (tabId === 'monitor' && pengujiUnlocked) renderTvBoard();
+  if (tabId === 'monitor' && pengujiUnlocked) {
+    renderTvBoard();
+    if (isAdminOfficerMode()) muatArsip();
+  }
   if (tabId === 'rekap' && pengujiUnlocked) {
     renderRekap();
     if (isAdminOfficerMode()) muatArsip();
@@ -2699,12 +2704,25 @@ function shareWhatsApp(noUjian) {
 }
 
 // -------------------- TAB 4: HASIL UJIAN PRAKTIK --------------------
+const MAKS_BARIS_PAPAN = 100;
+
 function renderTvBoard() {
   const tbody = document.getElementById('tvTableBody');
   if (!tbody) return;
-  const sorted = [...records].slice(0, 25);
+  const nilaiTanggal = document.getElementById('papanTanggal')?.value || 'HARI INI';
+  const pakaiTanggal = Boolean(document.getElementById('papanTanggal')) && typeof tanggalKalender === 'function';
+  const tanggal = pakaiTanggal ? tanggalKalender(nilaiTanggal) : '';
+  const semua = (pakaiTanggal ? getSemuaPeserta() : [...records])
+    .filter((r) => !tanggal || getTanggalPeserta(r).includes(tanggal))
+    .sort((a, b) => new Date(b.waktuDaftar || 0) - new Date(a.waktuDaftar || 0));
+  const sorted = semua.slice(0, MAKS_BARIS_PAPAN);
+  const lampau = pakaiTanggal && tanggal !== getWibDateKeyFromIso();
+  const infoEl = document.getElementById('papanInfo');
+  if (infoEl && pakaiTanggal) {
+    infoEl.textContent = `${labelTanggalKalender(nilaiTanggal)} • ${semua.length > sorted.length ? `${sorted.length} terbaru dari ${semua.length}` : semua.length} peserta${arsipDimuatAt ? '' : ' (arsip belum termuat)'}`;
+  }
   if (sorted.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#94a3b8; padding:26px;">Belum ada peserta uji praktik hari ini.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#94a3b8; padding:26px;">Belum ada peserta uji praktik ${lampau ? 'pada tanggal ini' : 'hari ini'}.</td></tr>`;
     return;
   }
   tbody.innerHTML = sorted
@@ -2730,8 +2748,9 @@ function renderTvBoard() {
         st = '<span class="badge badge-tidak-hadir">⚪ TIDAK HADIR</span>';
         ket = 'Tidak hadir pada pemanggilan uji praktik';
       } else {
-        st = '<span class="badge badge-menunggu">⏳ MENUNGGU UJI</span>';
-        ket = 'Harap bersiap di ruang tunggu lapangan uji';
+        const basi = getWibDateKeyFromIso(r.waktuDaftar) !== getWibDateKeyFromIso();
+        st = `<span class="badge badge-menunggu">⏳ ${basi ? 'BELUM DINILAI' : 'MENUNGGU UJI'}</span>`;
+        ket = basi ? 'Terdaftar, belum dinilai' : 'Harap bersiap di ruang tunggu lapangan uji';
       }
       return `
         <tr>
@@ -2750,13 +2769,23 @@ function renderTvBoard() {
 // Arsip semua tanggal untuk kalender Admin (records hanya berisi sesi berjalan)
 let arsipDimuatAt = 0;
 
-async function muatArsip() {
-  if (Date.now() - arsipDimuatAt < 60000) return true;
+async function muatArsip(umurMaks = 60000) {
+  if (Date.now() - arsipDimuatAt < umurMaks) return true;
   const list = await fetchHistoryAll();
   if (!Array.isArray(list)) return false;
   arsipDimuatAt = Date.now();
   renderRekap();
+  renderTvBoard();
   return true;
+}
+
+/** Peserta yang keluar dari sesi (mis. pukul 16.00) tetap ada di arsip layar Admin dengan nilai terakhirnya. */
+function simpanKeArsip(list) {
+  if (!arsipDimuatAt || !list.length) return;
+  const arsip = new Map(historySearchCache.map((r) => [r.noUjian, r]));
+  // Yang masih aktif tetapi hilang dari server berarti dibatalkan, jadi tidak disimpan
+  list.filter((r) => !isSesiAktif(r)).forEach((r) => arsip.set(r.noUjian, r));
+  historySearchCache = [...arsip.values()];
 }
 
 function getSemuaPeserta() {
@@ -2802,15 +2831,14 @@ const MAKS_BARIS_CETAK = 100;
 function renderCetakPeserta() {
   const box = document.getElementById('cetakPesertaList');
   if (!box || typeof tanggalKalender !== 'function') return;
-  const nilai = document.getElementById('batchTanggal')?.value;
   const cari = document.getElementById('cetakPesertaCari').value.trim().toUpperCase();
-  const jobs = getA5PrintJobs(getSemuaPeserta(), { tahap: 'SEMUA', tanggal: tanggalKalender(nilai) })
+  const jobs = getBatchPrintJobs()
     .filter(({ rec }) => !cari || `${rec.noUjian} ${rec.nama}`.toUpperCase().includes(cari))
     .sort((a, b) => new Date(b.waktu) - new Date(a.waktu));
 
   document.getElementById('cetakPesertaCount').textContent = `${jobs.length} lembar dari peserta yang sudah dinilai`;
   if (!jobs.length) {
-    box.innerHTML = `<p class="card-sub" style="margin:0;">${cari ? 'Tidak ada yang cocok pada tanggal ini. Coba pilih Semua Tanggal di kalender.' : 'Belum ada peserta yang dinilai pada tanggal ini.'}</p>`;
+    box.innerHTML = `<p class="card-sub" style="margin:0;">${cari ? 'Tidak ada yang cocok. Ubah pilihan di atas, atau pilih Semua Tanggal di kalender.' : 'Belum ada peserta yang cocok dengan pilihan di atas.'}</p>`;
     return;
   }
   box.innerHTML = jobs
@@ -2829,6 +2857,11 @@ function renderCetakPeserta() {
       : '');
 }
 
+function renderPilihanCetak() {
+  updateBatchCountBadge();
+  renderCetakPeserta();
+}
+
 function bukaCetakPopup(open) {
   const popup = document.getElementById('cetakPopup');
   if (!popup || popup.classList.contains('open') === open) return;
@@ -2842,10 +2875,19 @@ function bukaCetakPopup(open) {
   }
 }
 
+const tahapCetak = { peserta: 'SEMUA', massal: '1' };
+
 function pilihCetak(jenis) {
+  const lama = document.querySelector('#cetakPopup [data-cetak][aria-pressed="true"]')?.dataset.cetak;
+  const selTahap = document.getElementById('batchTahap');
+  if (lama !== jenis) {
+    tahapCetak[lama] = selTahap.value;
+    selTahap.value = tahapCetak[jenis];
+  }
   document.querySelectorAll('#cetakPopup [data-cetak]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cetak === jenis)));
   document.getElementById('panelCetakPeserta').hidden = jenis !== 'peserta';
   document.getElementById('panelCetakMassal').hidden = jenis !== 'massal';
+  renderPilihanCetak();
 }
 
 // true = data tanggal terpilih siap; saat offline hanya sesi hari ini yang boleh dipakai
@@ -3384,6 +3426,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const tvActive = document.getElementById('tab-monitor')?.classList.contains('active');
     const pengujiActive = document.getElementById('tab-penguji')?.classList.contains('active') && !activeRecordNo;
     if ((tvActive || pengujiActive) && settings.gasUrl) syncPullAll(true);
+    if (tvActive && isAdminOfficerMode()) muatArsip(10 * 60 * 1000);
   }, 15000);
 
   document.getElementById('btnFullscreenTv')?.addEventListener('click', () => {
@@ -3399,11 +3442,8 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast('Login PIN petugas diperlukan untuk mengubah pengaturan.');
       return;
     }
+    // Kop dan judul A5 tidak ada di form; server mempertahankan nilai yang tersimpan
     const newSettings = {
-      kopBaris1: document.getElementById('setKop1').value.trim(),
-      namaSatpas: document.getElementById('setNamaSatpas').value.trim() || DEFAULT_SETTINGS.namaSatpas,
-      alamatSatpas: document.getElementById('setAlamatSatpas').value.trim() || DEFAULT_SETTINGS.alamatSatpas,
-      judulA5: document.getElementById('setJudulA5').value.trim() || DEFAULT_SETTINGS.judulA5,
       pengujiR2Default: document.getElementById('setPengujiR2Default').value.trim() || DEFAULT_SETTINGS.pengujiR2Default,
       pengujiR2Nrp: settings.pengujiR2Nrp || '',
       pengujiR4Default: document.getElementById('setPengujiR4Default').value.trim() || DEFAULT_SETTINGS.pengujiR4Default,
@@ -3466,7 +3506,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Batch A5 print controls
   ['batchTahap', 'batchKategori', 'batchStatus'].forEach((id) => {
-    document.getElementById(id)?.addEventListener('change', updateBatchCountBadge);
+    document.getElementById(id)?.addEventListener('change', renderPilihanCetak);
   });
   document.getElementById('cetakPesertaCari')?.addEventListener('input', renderCetakPeserta);
   const inputTanggal = document.getElementById('batchTanggal');
@@ -3483,6 +3523,14 @@ document.addEventListener('DOMContentLoaded', () => {
     pasangKalender(inputTanggal, opsiKalender);
     const wadah = document.getElementById('kalenderCetak');
     if (wadah) pasangKalender(inputTanggal, { ...opsiKalender, wadah });
+    const inputPapan = document.getElementById('papanTanggal');
+    if (inputPapan) {
+      pasangKalender(inputPapan, opsiKalender);
+      inputPapan.addEventListener('change', () => {
+        renderTvBoard();
+        muatArsip();
+      });
+    }
     inputTanggal.addEventListener('change', () => {
       renderRekap();
       muatArsip();
@@ -3559,7 +3607,7 @@ document.addEventListener('DOMContentLoaded', () => {
       reloadTimer = setInterval(reloadWhenIdle, 5000);
       reloadWhenIdle();
     });
-    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=42';
+    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=43';
     navigator.serviceWorker.register(swUrl).catch(() => {});
   }
 
