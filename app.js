@@ -293,8 +293,8 @@ function updateOfficerGatesUI() {
   const cekSub = document.getElementById('cekHasilSub');
   if (cekInp && cekSub) {
     if (isAdminOfficerMode()) {
-      cekInp.placeholder = 'Cari No. Ujian atau Nama Pemohon (semua tanggal)...';
-      cekSub.textContent = 'Mode Petugas Admin: Masukkan No. Ujian atau Nama Pemohon (termasuk riwayat hari/tanggal sebelumnya) untuk verifikasi dan cetak ulang lembar hasil A5.';
+      cekInp.placeholder = 'No. Ujian atau nama';
+      cekSub.textContent = 'Cari peserta dari semua tanggal untuk verifikasi atau cetak ulang lembar A5.';
     } else {
       cekInp.placeholder = 'Masukkan No. Ujian (mis. UP-2026-001)';
       cekSub.textContent = 'Masukkan Nomor Ujian Anda atau scan QR Code pada lembar A5 untuk melihat status kelulusan, rincian evaluasi kesalahan, dan jadwal ujian ulang.';
@@ -891,6 +891,7 @@ function initSignaturePad(canvasId) {
 function switchTab(tabId) {
   document.querySelectorAll('.nav-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === tabId);
+    if (b.dataset.tab === tabId) b.parentElement.scrollLeft = b.offsetLeft - (b.parentElement.clientWidth - b.offsetWidth) / 2;
   });
   document.querySelectorAll('.tab-panel').forEach((p) => {
     p.classList.toggle('active', p.id === `tab-${tabId}`);
@@ -1650,11 +1651,11 @@ function renderAdminHistoryMatches(query, matches) {
   out.innerHTML = `
     <div class="card">
       <div class="card-title">
-        <span>🗂️ Arsip Riwayat Google Sheets ("${escapeHtml(query)}")</span>
+        <span>🗂️ Hasil Pencarian "${escapeHtml(query)}"</span>
         <span class="badge badge-r2">${matches.length} data ditemukan</span>
       </div>
-      <p class="card-sub">Menampilkan data lintas tanggal dari arsip Google Sheets. Pilih peserta untuk melihat detail atau langsung cetak ulang A5:</p>
-      <div class="table-wrap">
+      <p class="card-sub">Dari semua tanggal. Pilih peserta untuk melihat detail atau mencetak ulang A5.</p>
+      <div class="table-wrap tabel-lipat">
         <table>
           <thead>
             <tr>
@@ -1684,7 +1685,7 @@ function renderAdminHistoryMatches(query, matches) {
                     <td><strong>${escapeHtml(r.noUjian)}</strong></td>
                     <td>${escapeHtml(r.nama)}</td>
                     <td><span class="badge ${r.kategori === 'R2' ? 'badge-r2' : 'badge-r4'}">${escapeHtml(info.nama)}</span></td>
-                    <td style="font-size:0.8rem;">${escapeHtml(formatDateTimeID(r.waktuApprove || r.waktuDaftar))}</td>
+                    <td>${escapeHtml(formatDateTimeID(r.waktuApprove || r.waktuDaftar))}</td>
                     <td>${stBadge}</td>
                     <td>
                       <div class="btn-group">
@@ -1855,7 +1856,7 @@ function renderAntrean() {
             </div>
             <div class="q-card-name">${escapeHtml(r.nama)}</div>
             <div class="q-card-meta">${escapeHtml(isT2Mode ? '✓ Lulus Tahap I • Uji Ruas Jalan (11 Indikator)' : r.permohonan)}</div>
-            <div class="q-card-actions">${cardBtn}</div>
+            <div class="q-card-actions">${cardBtn}${!examinerOnly && (effStatus === 'LULUS' || effStatus === 'TIDAK LULUS') ? `<button type="button" class="btn btn-outline q-card-btn" data-action="cetak-a5" data-tahap="${isT2Mode ? '2' : '1'}" data-no="${escapeHtml(r.noUjian)}">🖨️ Cetak A5</button>` : ''}</div>
           </article>`;
       })
       .join('');
@@ -2336,8 +2337,8 @@ async function cetakA5(noUjian, preloadedPrintInfo = null, tahap = 1) {
   document.getElementById('printArea').innerHTML = html;
   document.getElementById('a5PreviewContent').innerHTML = html;
   document.getElementById('a5ModalTitle').textContent = isT2
-    ? `📄 Pratinjau Hasil Tahap II · Ruas Jalan (Kertas A5 • 148 × 210 mm)`
-    : `📄 Pratinjau Hasil ${kat} Tahap I (Kertas A5 • 148 × 210 mm)`;
+    ? `📄 Pratinjau A5 • ${kat} Tahap II`
+    : `📄 Pratinjau A5 • ${kat} Tahap I`;
 
   const fallbackLinks = isT2 ? (kat === 'R4' ? GSHEET_PRINT_URLS.T2_R4 : GSHEET_PRINT_URLS.T2_R2) : GSHEET_PRINT_URLS[kat];
   const pdfBtn = document.getElementById('btnPrintGsheetPdf');
@@ -2351,7 +2352,7 @@ async function cetakA5(noUjian, preloadedPrintInfo = null, tahap = 1) {
   if (showGsheetBtns) {
     pdfBtn.href = (preloadedPrintInfo && preloadedPrintInfo.pdfPrintUrl) || fallbackLinks.pdfPrintUrl;
     tabBtn.href = (preloadedPrintInfo && preloadedPrintInfo.sheetTabUrl) || fallbackLinks.sheetTabUrl;
-    tabBtn.textContent = isT2 ? `✏️ Buka Sheet Cetak T2_${kat}` : `✏️ Buka Sheet Cetak_${kat}`;
+    tabBtn.textContent = '✏️ Buka Sheet';
   }
 
   document.getElementById('a5Modal').classList.add('open');
@@ -2416,22 +2417,22 @@ function renderTvBoard() {
       let st;
       let ket;
       if (r.status === 'LULUS' && t2St === 'LULUS') {
-        st = '<span class="badge badge-lulus" style="font-size:0.9rem; padding:6px 14px;">✅ LULUS T1 &amp; T2</span>';
+        st = '<span class="badge badge-lulus">✅ LULUS T1 &amp; T2</span>';
         ket = 'Lulus Tahap I & II • Silakan menuju loket pencetakan SIM';
       } else if (r.status === 'LULUS' && t2St === 'TIDAK LULUS') {
-        st = '<span class="badge badge-tidak" style="font-size:0.9rem; padding:6px 14px;">❌ TIDAK LULUS T2</span>';
+        st = '<span class="badge badge-tidak">❌ TIDAK LULUS T2</span>';
         ket = `T1 Lulus • T2 ${(r.kesalahanTahap2 || []).length} kesalahan`;
       } else if (r.status === 'LULUS') {
-        st = '<span class="badge badge-lulus" style="font-size:0.9rem; padding:6px 14px;">✅ LULUS TAHAP I</span>';
+        st = '<span class="badge badge-lulus">✅ LULUS TAHAP I</span>';
         ket = 'Lulus Tahap I • Menunggu Ujian Tahap II (Ruas Jalan)';
       } else if (r.status === 'TIDAK LULUS') {
-        st = '<span class="badge badge-tidak" style="font-size:0.9rem; padding:6px 14px;">❌ TIDAK LULUS</span>';
+        st = '<span class="badge badge-tidak">❌ TIDAK LULUS</span>';
         ket = `${(r.kesalahan || []).length} kesalahan • Ambil lembar A5 / cek QR`;
       } else if (r.status === 'TIDAK HADIR') {
-        st = '<span class="badge badge-tidak-hadir" style="font-size:0.9rem; padding:6px 14px;">⚪ TIDAK HADIR</span>';
+        st = '<span class="badge badge-tidak-hadir">⚪ TIDAK HADIR</span>';
         ket = 'Tidak hadir pada pemanggilan uji praktik';
       } else {
-        st = '<span class="badge badge-menunggu" style="font-size:0.9rem; padding:6px 14px;">⏳ MENUNGGU UJI</span>';
+        st = '<span class="badge badge-menunggu">⏳ MENUNGGU UJI</span>';
         ket = 'Harap bersiap di ruang tunggu lapangan uji';
       }
       return `
@@ -2520,7 +2521,7 @@ function renderCetakPeserta() {
       <div class="cetak-baris">
         <div>
           <strong>${escapeHtml(rec.nama)}</strong>
-          <small>${escapeHtml(rec.noUjian)} • ${escapeHtml(getGolonganInfo(rec.golongan).nama)} • ${escapeHtml(formatDateTimeID(waktu))}</small>
+          <small>${escapeHtml(rec.noUjian)} • ${escapeHtml(getGolonganInfo(rec.golongan).nama)}<br />${escapeHtml(formatDateTimeID(waktu))}</small>
           <span class="badge ${status === 'LULUS' ? 'badge-lulus' : 'badge-tidak'}">Tahap ${tahap === 2 ? 'II' : 'I'}: ${escapeHtml(status)}</span>
         </div>
         <button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-tahap="${tahap}" data-no="${escapeHtml(rec.noUjian)}" aria-label="Cetak A5 ${escapeHtml(rec.nama)} Tahap ${tahap === 2 ? 'II' : 'I'}">🖨️ Cetak A5</button>
@@ -2571,6 +2572,11 @@ async function cetakMassalA5() {
   document.getElementById('printArea').innerHTML = allSheetsHtml;
   showToast(`Menyiapkan ${list.length} halaman A5 (1 hasil per lembar)...`);
   setTimeout(() => window.print(), 150);
+}
+
+function badgeHasil(status, jumlahSalah) {
+  const kelas = { LULUS: 'lulus', 'TIDAK LULUS': 'tidak', 'TIDAK HADIR': 'tidak-hadir' }[status] || 'menunggu';
+  return `<span class="badge badge-${kelas}">${escapeHtml(status)}${status === 'TIDAK LULUS' ? ` (${jumlahSalah})` : ''}</span>`;
 }
 
 function renderRekap() {
@@ -2639,23 +2645,8 @@ function renderRekap() {
     .map((r) => {
       const info = getGolonganInfo(r.golongan);
       const t2St = getTahap2Status(r);
-      const stBadge =
-        r.status === 'LULUS'
-          ? '<span class="badge badge-lulus">T1: LULUS</span>'
-          : r.status === 'TIDAK LULUS'
-          ? '<span class="badge badge-tidak">T1: TIDAK LULUS</span>'
-          : r.status === 'TIDAK HADIR'
-          ? '<span class="badge badge-tidak-hadir">T1: TIDAK HADIR</span>'
-          : '<span class="badge badge-menunggu">T1: MENUNGGU</span>';
-      const t2Badge = t2St
-        ? (t2St === 'LULUS'
-            ? ' <span class="badge badge-lulus">T2: LULUS</span>'
-            : t2St === 'TIDAK LULUS'
-            ? ' <span class="badge badge-tidak">T2: TIDAK LULUS</span>'
-            : t2St === 'TIDAK HADIR'
-            ? ' <span class="badge badge-tidak-hadir">T2: TIDAK HADIR</span>'
-            : ' <span class="badge badge-menunggu">T2: MENUNGGU</span>')
-        : '';
+      const stBadge = badgeHasil(r.status, (r.kesalahan || []).length);
+      const t2Badge = t2St ? badgeHasil(t2St, (r.kesalahanTahap2 || []).length) : '-';
       const canPrintT1 = !examinerOnly && (r.status === 'LULUS' || r.status === 'TIDAK LULUS');
       const canPrintT2 = !examinerOnly && r.status === 'LULUS' && (t2St === 'LULUS' || t2St === 'TIDAK LULUS');
       const actionBtn = examinerOnly
@@ -2670,9 +2661,9 @@ function renderRekap() {
           <td><strong>${escapeHtml(r.noUjian)}</strong></td>
           <td>${escapeHtml(r.nama)}</td>
           <td>${escapeHtml(info.nama)} (${escapeHtml(r.kategori)})</td>
-          <td>${stBadge}${t2Badge}</td>
-          <td>${(r.kesalahan || []).length}${t2St && t2St !== 'MENUNGGU' ? ` / T2:${(r.kesalahanTahap2 || []).length}` : ''}</td>
-          <td style="font-size:0.8rem;">${escapeHtml(r.pengujiTahap2Nama || r.penguji1Nama || '-')}</td>
+          <td>${stBadge}</td>
+          <td>${t2Badge}</td>
+          <td>${escapeHtml(r.pengujiTahap2Nama || r.penguji1Nama || '-')}</td>
           <td>
             <div class="btn-group">
               ${actionBtn}
@@ -2710,7 +2701,13 @@ function renderRekap() {
         const t2Line = t2St
           ? ` • Tahap II: <strong>${escapeHtml(t2St)}${t2St === 'TIDAK LULUS' ? ` (${(r.kesalahanTahap2 || []).length})` : ''}</strong>`
           : '';
-        const cardBtn = r.status === 'MENUNGGU'
+        const cetakBtn = (tahap) =>
+          `<button type="button" class="btn btn-${tahap === 2 ? 'success' : 'primary'} q-card-btn" data-action="cetak-a5" data-tahap="${tahap}" data-no="${escapeHtml(r.noUjian)}">🖨️ T${tahap}</button>`;
+        const cardBtn = !examinerOnly
+          ? `<button type="button" class="btn btn-outline q-card-btn" data-action="cek-hasil" data-no="${escapeHtml(r.noUjian)}">👁️ Detail</button>` +
+            (['LULUS', 'TIDAK LULUS'].includes(r.status) ? cetakBtn(1) : '') +
+            (['LULUS', 'TIDAK LULUS'].includes(t2St) ? cetakBtn(2) : '')
+          : r.status === 'MENUNGGU'
           ? `<button type="button" class="btn btn-primary q-card-btn" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">✏️ Nilai Tahap I</button>`
           : t2St === 'MENUNGGU'
           ? `<button type="button" class="btn btn-primary q-card-btn" data-action="nilai-t2" data-no="${escapeHtml(r.noUjian)}">🛣️ Nilai Tahap II (Ruas Jalan)</button>`
@@ -3251,7 +3248,7 @@ document.addEventListener('DOMContentLoaded', () => {
       reloadTimer = setInterval(reloadWhenIdle, 5000);
       reloadWhenIdle();
     });
-    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=38';
+    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=39';
     navigator.serviceWorker.register(swUrl).catch(() => {});
   }
 

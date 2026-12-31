@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="../styles.css?v=38" />
+  <link rel="stylesheet" href="../styles.css?v=39" />
 </head>
 <body>
   <!-- TOPBAR -->
@@ -191,7 +191,7 @@
     <!-- ==================== TAB 2: CEK HASIL PESERTA ==================== -->
     <section class="tab-panel" id="tab-cek-hasil">
       <div class="card">
-        <div class="card-title">Cek Hasil Uji Praktik SIM (Mandiri Pemohon)</div>
+        <div class="card-title">Cek Hasil Uji Praktik SIM</div>
         <p class="card-sub">Masukkan Nomor Ujian Anda atau scan QR Code pada lembar A5 untuk melihat status kelulusan, rincian evaluasi kesalahan, dan jadwal ujian ulang.</p>
 
         <form id="formCekHasil" class="input-row" style="max-width:540px;">
@@ -246,7 +246,7 @@
           </div>
 
           <div class="input-row" style="margin:10px 0 12px; max-width:560px;">
-            <input type="text" id="pengujiCariNo" placeholder="Ketik No. Ujian atau Nama Peserta..." />
+            <input type="text" id="pengujiCariNo" placeholder="No. Ujian atau nama" />
             <button class="btn btn-primary" id="btnCariPeserta">Pilih Peserta</button>
           </div>
 
@@ -365,7 +365,7 @@
           </div>
         </div>
 
-        <div class="table-wrap">
+        <div class="table-wrap tabel-lipat">
           <table>
             <thead>
               <tr>
@@ -524,7 +524,7 @@
           <span id="rekapTableTitle">🗂️ Data Lengkap &amp; Ekspor</span>
           <div class="btn-group">
             <button class="btn btn-success btn-sm" id="btnExportCsv">⬇️ Export CSV (Excel / Sheets)</button>
-            <button class="btn btn-danger btn-sm" id="btnResetData">🗑️ Kosongkan Cache Lokal</button>
+            <button class="btn btn-danger btn-sm" id="btnResetData">🗑️ Kosongkan Tampilan</button>
           </div>
         </div>
         <div class="table-wrap queue-table-wrap" style="margin-top:10px;">
@@ -534,8 +534,8 @@
                 <th>No. Ujian</th>
                 <th>Nama</th>
                 <th>Golongan</th>
-                <th>Status</th>
-                <th>Jml Salah</th>
+                <th>Tahap I</th>
+                <th>Tahap II</th>
                 <th>Penguji</th>
                 <th>Aksi</th>
               </tr>
@@ -647,10 +647,10 @@
 
   <div class="toast no-print" id="toast"></div>
 
-  <script>window.APP_PRESET = {"mode":"penguji-r4","kategori":"R4","assetBase":"../","swUrl":"./sw.js?v=38"};</script>
-  <script src="../qr.js?v=38"></script>
-  <script src="../rubrik.js?v=38"></script>
-  <script src="../a5.js?v=38"></script>
-  <script src="../app.js?v=38"></script>
+  <script>window.APP_PRESET = {"mode":"penguji-r4","kategori":"R4","assetBase":"../","swUrl":"./sw.js?v=39"};</script>
+  <script src="../qr.js?v=39"></script>
+  <script src="../rubrik.js?v=39"></script>
+  <script src="../a5.js?v=39"></script>
+  <script src="../app.js?v=39"></script>
 </body>
 </html>

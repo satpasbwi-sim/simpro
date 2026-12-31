@@ -1184,11 +1184,15 @@ body.mode-examiner .form-nilai-actions .btn {
 }
 
 .q-card-actions {
-  margin-top: 4px;
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
 }
 
 .q-card-btn {
-  width: 100%;
+  flex: 1 1 0;
+  white-space: nowrap;
   min-height: 42px;
   font-size: 0.85rem;
   padding: 9px 12px;
@@ -1199,11 +1203,11 @@ body.mode-examiner .q-card-btn.btn-primary {
 }
 
 @media screen and (max-width: 820px) {
-  body.mode-examiner .queue-table-wrap {
+  .queue-table-wrap {
     display: none;
   }
 
-  body.mode-examiner .examiner-card-list {
+  .examiner-card-list {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
@@ -1211,7 +1215,7 @@ body.mode-examiner .q-card-btn.btn-primary {
 }
 
 @media screen and (max-width: 560px) {
-  body.mode-examiner .examiner-card-list {
+  .examiner-card-list {
     grid-template-columns: 1fr;
     gap: 10px;
   }
@@ -2668,6 +2672,88 @@ tr:hover td {
 /* =========================================================
    FORMAT CETAK KERTAS A5 PORTRAIT (148mm x 210mm)
    ========================================================= */
+/* ==================== PROPORSI TATA LETAK (v39) ==================== */
+/* Tabel: No. Ujian, label status, dan tombol tidak pernah terpotong ke baris kedua */
+.badge, .pill, .table-wrap .btn, .table-wrap td:first-child strong { white-space: nowrap; }
+.table-wrap th { white-space: nowrap; }
+.table-wrap td { height: 53px; line-height: 1.35; }
+.table-wrap td .btn-group { flex-wrap: nowrap; gap: 6px; }
+.table-wrap td .btn-sm { min-height: 32px; }
+.tv-board .badge { font-size: 0.85rem; padding: 6px 14px; }
+.tv-board td:nth-child(5) { white-space: nowrap; }
+#tab-rekap .queue-table-wrap { max-height: 640px; overflow: auto; }
+#tab-rekap .queue-table-wrap th { position: sticky; top: 0; z-index: 1; }
+
+.modal-bar .btn-group { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); flex: 1 1 320px; }
+.modal-bar .btn-sm { min-height: 38px; white-space: nowrap; }
+.a5-preview-paper .a5-table th:first-child { white-space: nowrap; padding-inline: 3px; }
+
+/* Kartu dan formulir: jarak sama, kolom sejajar */
+.grid-2 > .card { margin-bottom: 0; }
+.grid-2:has(> .card) { margin-bottom: 16px; }
+.grid-2:has(> .form-group) { gap: 0 16px; }
+#rekapGrid2 { align-items: start; }
+.gol-trigger { min-height: 44px; }
+input[type="checkbox"] { flex: none; }
+#cardQuickLinks .btn-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+#cardQuickLinks .btn { min-height: 40px; }
+
+@media (max-width: 820px) {
+  .grid-4:has(> .stat-card) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+
+  /* Papan hasil dan hasil pencarian: baris tabel menjadi kartu */
+  .tabel-lipat { overflow: visible; }
+  .tabel-lipat table, .tabel-lipat tbody { display: block; }
+  .tabel-lipat thead { display: none; }
+  .tabel-lipat tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 10px;
+    align-items: center;
+    padding: 12px 2px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.4);
+  }
+  .tabel-lipat td, .tv-board .tabel-lipat td { display: block; height: auto; padding: 0; border: 0; font-size: 0.86rem; }
+  .tabel-lipat td:nth-child(1) { grid-area: 1 / 1; }
+  .tabel-lipat td:nth-child(2) { grid-area: 2 / 1 / 3 / 3; font-size: 1rem; font-weight: 700; }
+  .tabel-lipat td:nth-child(4), .tabel-lipat td:nth-child(5) { justify-self: end; }
+  .tabel-lipat tr:hover td, .tv-board .tabel-lipat tr:hover td { background: none; }
+  .tabel-lipat td[colspan] { grid-area: 1 / 1 / 2 / 3; }
+  /* pencarian: Gol., tanggal, status, aksi */
+  .tabel-lipat td:nth-child(3) { grid-area: 3 / 1; }
+  .tabel-lipat td:nth-child(4) { grid-area: 3 / 2; }
+  .tabel-lipat td:nth-child(5) { grid-area: 1 / 2; }
+  .tabel-lipat td:nth-child(6) { grid-area: 4 / 1 / 5 / 3; }
+  .tabel-lipat td:nth-child(6) .btn { flex: 1; min-height: 42px; }
+  /* papan hasil: golongan, status, waktu, keterangan */
+  .tv-board .tabel-lipat td:nth-child(4) { grid-area: 1 / 2; }
+  .tv-board .tabel-lipat td:nth-child(5) { grid-area: 3 / 2; }
+  #tab-rekap .examiner-card-list { max-height: 75vh; overflow-y: auto; }
+}
+
+@media screen and (max-width: 560px) {
+  .status-filter-chips { display: grid; grid-template-columns: 1fr 1fr 1.25fr; }
+  .status-chip { gap: 4px; padding: 8px 4px; }
+  .card-title > .btn-group, #formSettings > .btn-group, .batch-bar .btn-group { width: 100%; }
+  .card-title > .btn-group .btn, #formSettings > .btn-group .btn, .batch-bar .btn-group .btn { flex: 1 1 auto; min-height: 40px; }
+  #cardQuickLinks .btn-group { grid-template-columns: 1fr 1fr; }
+  .tv-board { padding: 16px; }
+  .toast { left: 14px; right: 14px; bottom: 14px; text-align: center; }
+
+  /* Admin: tombol kepala satu baris, menu tetap terlihat saat digulir */
+  body.mode-admin .topbar { position: static; }
+  body.mode-admin .nav-wrap { top: 0; }
+  body.mode-admin .status-pills { width: 100%; flex-wrap: nowrap; gap: 6px; }
+  body.mode-admin #syncStatusPill { flex: 1 1 0; min-width: 0; }
+  body.mode-admin #syncText { overflow: hidden; text-overflow: ellipsis; }
+  body.mode-admin .status-pills > * { flex: none; justify-content: center; padding: 7px 8px; font-size: 0.72rem; white-space: nowrap; }
+
+}
+
+@media (max-width: 370px) {
+  .tahap-btn { font-size: 0.68rem; padding: 8px 3px; gap: 3px; }
+}
+
 /* Pop-up Cetak A5 (per peserta & massal), di bawah pratinjau A5 */
 .cetak-popup { z-index: 190; }
 .cetak-popup .popup-card { max-width: 560px; }
