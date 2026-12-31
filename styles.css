@@ -2668,6 +2668,92 @@ tr:hover td {
 /* =========================================================
    FORMAT CETAK KERTAS A5 PORTRAIT (148mm x 210mm)
    ========================================================= */
+/* Pop-up Cetak A5 (per peserta & massal), di bawah pratinjau A5 */
+.cetak-popup { z-index: 190; }
+.cetak-popup .popup-card { max-width: 560px; }
+.cetak-popup label { margin-top: 14px; }
+.cetak-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 12px 12px 18px;
+  color: #fff;
+  background: linear-gradient(135deg, var(--topbar-start), var(--topbar-end));
+}
+.cetak-head h2 { font-size: 1.1rem; }
+.cetak-head button { width: 42px; height: 42px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.16); color: #fff; font-size: 1rem; cursor: pointer; }
+.cetak-pilih { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: #e2e8f0; }
+.cetak-pilih button { min-height: 44px; border: 0; border-radius: 9px; background: transparent; color: var(--navy); font: inherit; font-weight: 700; cursor: pointer; }
+.cetak-pilih button[aria-pressed="true"] { background: var(--accent-active); color: #fff; }
+.cetak-popup button:focus-visible { outline: 3px solid var(--gold); outline-offset: 1px; }
+
+.cetak-popup .kal-pop { position: static; width: 100%; max-width: none; margin-top: 6px; box-shadow: none; }
+.cetak-peserta { margin-top: 8px; }
+.cetak-baris {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 2px;
+  border-top: 1px solid #e2e8f0;
+}
+.cetak-baris > div { min-width: 0; overflow-wrap: anywhere; }
+.cetak-baris small { display: block; margin: 2px 0 4px; color: var(--muted); font-size: 0.8rem; }
+.cetak-baris .btn { flex: none; }
+
+/* Kalender tanggal ujian */
+.kal { position: relative; }
+.kal-btn {
+  width: 100%;
+  padding: 11px 13px;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+  text-align: left;
+  cursor: pointer;
+}
+.kal-pop {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 316px;
+  max-width: calc(100vw - 48px);
+  padding: 12px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 14px 36px rgba(11, 37, 69, 0.22);
+}
+.kal-pop[hidden] { display: none; }
+.kal-pop button {
+  border: 0;
+  border-radius: 9px;
+  background: #f1f5f9;
+  color: var(--navy);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.kal-pop button:disabled { opacity: 0.35; cursor: default; }
+.kal-btn:focus-visible, .kal-pop button:focus-visible { outline: 3px solid var(--blue); outline-offset: 1px; }
+.kal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; color: var(--navy); }
+.kal-head button { width: 40px; height: 40px; font-size: 1.3rem; }
+.kal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; }
+.kal-grid b { font-size: 0.72rem; color: var(--muted); padding: 2px 0; }
+.kal-pop .kal-hari { height: 42px; background: transparent; font-weight: 500; font-size: 0.9rem; line-height: 1.1; }
+.kal-hari small { display: block; height: 0.8em; font-size: 0.68rem; font-weight: 800; color: var(--green); }
+.kal-pop .kal-hari.isi { background: var(--green-bg); font-weight: 800; }
+.kal-pop .kal-hari.today { box-shadow: inset 0 0 0 2px var(--gold); }
+.kal-pop .kal-hari.pilih { background: var(--accent-active); color: #fff; }
+.kal-hari.pilih small { color: #fff; }
+.kal-ket { margin: 8px 0; font-size: 0.75rem; color: var(--muted); }
+.kal-kaki { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.kal-kaki button { height: 40px; font-size: 0.85rem; }
+
 #printArea {
   display: none;
 }

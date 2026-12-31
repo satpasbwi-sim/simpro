@@ -353,6 +353,8 @@ async function lockPengujiSession(silent = false) {
   saveAuthToken('');
   records = [];
   historySearchCache = [];
+  arsipDimuatAt = 0;
+  bukaCetakPopup(false);
   saveLocal();
 
   const formCard = document.getElementById('formPenilaianCard');
@@ -738,10 +740,9 @@ async function syncLookupRecord(noUjian) {
   return undefined; // undefined menandakan offline/network error
 }
 
-async function syncSearchHistoryAll(query) {
+// Semua riwayat peserta (khusus Admin). null = tidak berhak/sesi habis, undefined = gagal
+async function fetchHistoryAll() {
   if (!settings.gasUrl || !authToken || !isAdminOfficerMode()) return null;
-  const q = String(query || '').trim().toUpperCase();
-  if (!q) return [];
   try {
     const res = await fetch(`${settings.gasUrl}?action=list&scope=all&token=${encodeURIComponent(authToken)}`);
     const json = await res.json();
@@ -753,16 +754,23 @@ async function syncSearchHistoryAll(query) {
     if (json && json.ok && Array.isArray(json.records)) {
       if (json.settings) applyServerSettings(json.settings);
       historySearchCache = json.records;
-      return json.records.filter(
-        (r) =>
-          String(r.noUjian || '').toUpperCase().includes(q) ||
-          String(r.nama || '').toUpperCase().includes(q)
-      );
+      return json.records;
     }
   } catch (err) {
-    console.warn('Pencarian riwayat penuh gagal:', err);
+    console.warn('Pengambilan riwayat penuh gagal:', err);
   }
   return undefined;
+}
+
+async function syncSearchHistoryAll(query) {
+  const q = String(query || '').trim().toUpperCase();
+  if (!q) return [];
+  const list = await fetchHistoryAll();
+  return list && list.filter(
+    (r) =>
+      String(r.noUjian || '').toUpperCase().includes(q) ||
+      String(r.nama || '').toUpperCase().includes(q)
+  );
 }
 
 async function syncPullAll(silent = false) {
@@ -891,7 +899,10 @@ function switchTab(tabId) {
   const showFloat = tabId === 'penguji' && pengujiUnlocked && Boolean(activeRecordNo);
   setFloatingLiveBarVisible(showFloat);
   if (tabId === 'monitor' && pengujiUnlocked) renderTvBoard();
-  if (tabId === 'rekap' && pengujiUnlocked) renderRekap();
+  if (tabId === 'rekap' && pengujiUnlocked) {
+    renderRekap();
+    if (isAdminOfficerMode()) muatArsip();
+  }
   if (tabId === 'penguji' && pengujiUnlocked) renderAntrean();
 }
 
@@ -2437,15 +2448,45 @@ function renderTvBoard() {
 }
 
 // -------------------- TAB 5: REKAP & EXPORT --------------------
+// Arsip semua tanggal untuk kalender Admin (records hanya berisi sesi berjalan)
+let arsipDimuatAt = 0;
+
+async function muatArsip() {
+  if (Date.now() - arsipDimuatAt < 60000) return true;
+  const list = await fetchHistoryAll();
+  if (!Array.isArray(list)) return false;
+  arsipDimuatAt = Date.now();
+  renderRekap();
+  return true;
+}
+
+function getSemuaPeserta() {
+  const terbaru = new Map(historySearchCache.map((r) => [r.noUjian, r]));
+  records.forEach((r) => terbaru.set(r.noUjian, r));
+  return [...terbaru.values()];
+}
+
+// Tanggal peserta: hari mendaftar, dinilai Tahap I, atau dinilai Tahap II
+function getTanggalPeserta(r) {
+  return [...new Set([r.waktuDaftar, r.waktuApprove, r.waktuApproveTahap2].filter(Boolean).map((w) => getWibDateKeyFromIso(w)))];
+}
+
+function getPesertaRekap() {
+  if (!isAdminOfficerMode() || typeof tanggalKalender !== 'function') return records;
+  const tanggal = tanggalKalender(document.getElementById('batchTanggal')?.value);
+  return getSemuaPeserta().filter((r) => !tanggal || getTanggalPeserta(r).includes(tanggal));
+}
+
 function getBatchPrintJobs() {
   const val = (id, def) => document.getElementById(id)?.value || def;
   const kategori = val('batchKategori', 'ALL');
   const status = val('batchStatus', 'ASSESSED');
-  return getA5PrintJobs(records, {
+  if (typeof tanggalKalender !== 'function') return [];
+  return getA5PrintJobs(getSemuaPeserta(), {
     tahap: val('batchTahap', '1'),
     kategori: kategori === 'ALL' ? '' : kategori,
     status: status === 'ASSESSED' ? '' : status,
-    tanggal: val('batchTanggal', 'TODAY') === 'TODAY' ? getWibDateKeyFromIso() : ''
+    tanggal: tanggalKalender(val('batchTanggal', 'HARI INI'))
   });
 }
 
@@ -2456,7 +2497,71 @@ function updateBatchCountBadge() {
   badge.textContent = `${list.length} lembar A5 siap cetak`;
 }
 
-function cetakMassalA5() {
+// Kartu "Cetak A5 (Per Peserta)": satu baris per lembar pada tanggal terpilih
+const MAKS_BARIS_CETAK = 100;
+
+function renderCetakPeserta() {
+  const box = document.getElementById('cetakPesertaList');
+  if (!box || typeof tanggalKalender !== 'function') return;
+  const nilai = document.getElementById('batchTanggal')?.value;
+  const cari = document.getElementById('cetakPesertaCari').value.trim().toUpperCase();
+  const jobs = getA5PrintJobs(getSemuaPeserta(), { tahap: 'SEMUA', tanggal: tanggalKalender(nilai) })
+    .filter(({ rec }) => !cari || `${rec.noUjian} ${rec.nama}`.toUpperCase().includes(cari))
+    .sort((a, b) => new Date(b.waktu) - new Date(a.waktu));
+
+  document.getElementById('cetakPesertaCount').textContent = `${jobs.length} lembar dari peserta yang sudah dinilai`;
+  if (!jobs.length) {
+    box.innerHTML = `<p class="card-sub" style="margin:0;">${cari ? 'Tidak ada yang cocok pada tanggal ini. Coba pilih Semua Tanggal di kalender.' : 'Belum ada peserta yang dinilai pada tanggal ini.'}</p>`;
+    return;
+  }
+  box.innerHTML = jobs
+    .slice(0, MAKS_BARIS_CETAK)
+    .map(({ rec, tahap, status, waktu }) => `
+      <div class="cetak-baris">
+        <div>
+          <strong>${escapeHtml(rec.nama)}</strong>
+          <small>${escapeHtml(rec.noUjian)} • ${escapeHtml(getGolonganInfo(rec.golongan).nama)} • ${escapeHtml(formatDateTimeID(waktu))}</small>
+          <span class="badge ${status === 'LULUS' ? 'badge-lulus' : 'badge-tidak'}">Tahap ${tahap === 2 ? 'II' : 'I'}: ${escapeHtml(status)}</span>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-tahap="${tahap}" data-no="${escapeHtml(rec.noUjian)}" aria-label="Cetak A5 ${escapeHtml(rec.nama)} Tahap ${tahap === 2 ? 'II' : 'I'}">🖨️ Cetak A5</button>
+      </div>`)
+    .join('') + (jobs.length > MAKS_BARIS_CETAK
+      ? `<p class="card-sub" style="margin:10px 0 0;">Menampilkan ${MAKS_BARIS_CETAK} dari ${jobs.length} lembar. Ketik nama atau No. Ujian untuk mempersempit.</p>`
+      : '');
+}
+
+function bukaCetakPopup(open) {
+  const popup = document.getElementById('cetakPopup');
+  if (!popup || popup.classList.contains('open') === open) return;
+  popup.classList.toggle('open', open);
+  if (open) {
+    renderRekap();
+    muatArsip();
+    popup.querySelector('[data-cetak][aria-pressed="true"]').focus();
+  } else {
+    document.getElementById('btnBukaCetak').focus();
+  }
+}
+
+function pilihCetak(jenis) {
+  document.querySelectorAll('#cetakPopup [data-cetak]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cetak === jenis)));
+  document.getElementById('panelCetakPeserta').hidden = jenis !== 'peserta';
+  document.getElementById('panelCetakMassal').hidden = jenis !== 'massal';
+}
+
+// true = data tanggal terpilih siap; saat offline hanya sesi hari ini yang boleh dipakai
+async function pastikanArsip() {
+  if (!isAdminOfficerMode() || (await muatArsip())) return true;
+  if (!pengujiUnlocked) return false;
+  if (historySearchCache.length || document.getElementById('batchTanggal')?.value === 'HARI INI') {
+    return confirm('Google Sheets tidak terjangkau, jadi data mungkin belum lengkap. Lanjutkan dengan data yang ada di perangkat ini?');
+  }
+  showToast('Data tanggal itu belum bisa diambil dari Google Sheets. Periksa internet lalu coba lagi.');
+  return false;
+}
+
+async function cetakMassalA5() {
+  if (!(await pastikanArsip())) return;
   const list = getBatchPrintJobs();
   if (list.length === 0) {
     showToast('Tidak ada peserta yang cocok dengan filter Cetak Massal A5.');
@@ -2472,7 +2577,12 @@ function renderRekap() {
   const examinerOnly = isExaminerOnlyMode();
   const rekapSource = examinerOnly && activeKategoriFilter !== 'ALL'
     ? records.filter((r) => r.kategori === activeKategoriFilter)
-    : records;
+    : getPesertaRekap();
+  const kosong = examinerOnly ? 'Belum ada data sesi aktif.' : 'Tidak ada peserta pada tanggal ini.';
+  const rekapInfo = document.getElementById('rekapInfo');
+  if (rekapInfo) {
+    rekapInfo.textContent = `${rekapSource.length} peserta • ${labelTanggalKalender(document.getElementById('batchTanggal').value)}${arsipDimuatAt ? '' : ' (hanya data sesi ini, arsip belum termuat)'}`;
+  }
 
   const total = rekapSource.length;
   const lulus = rekapSource.filter((r) => r.status === 'LULUS').length;
@@ -2484,6 +2594,7 @@ function renderRekap() {
   document.getElementById('statTidak').textContent = tidak;
   document.getElementById('statMenunggu').textContent = menunggu;
   updateBatchCountBadge();
+  renderCetakPeserta();
 
   const freq = {};
   for (const r of rekapSource) {
@@ -2517,9 +2628,9 @@ function renderRekap() {
   const tbody = document.getElementById('tabelRekapBody');
   const rekapCards = document.getElementById('rekapCardList');
   if (rekapSource.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--muted); padding:20px;">Belum ada data sesi aktif.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--muted); padding:20px;">${kosong}</td></tr>`;
     if (rekapCards) {
-      rekapCards.innerHTML = `<div class="examiner-empty-card">Belum ada data sesi aktif.</div>`;
+      rekapCards.innerHTML = `<div class="examiner-empty-card">${kosong}</div>`;
     }
     return;
   }
@@ -2622,11 +2733,12 @@ function renderRekap() {
   }
 }
 
-function exportCsv() {
+async function exportCsv() {
   if (!pengujiUnlocked) {
     showToast('Login PIN petugas diperlukan untuk ekspor CSV.');
     return;
   }
+  if (!(await pastikanArsip())) return;
   const headers = [
     'No_Ujian', 'Nama_Pemohon', 'Golongan_SIM', 'Kategori_R2_R4', 'Jenis_Permohonan',
     'No_WA', 'Waktu_Daftar', 'Status_Hasil_T1', 'Jumlah_Kesalahan_T1', 'Kode_Kesalahan_T1',
@@ -2636,7 +2748,7 @@ function exportCsv() {
     'Penguji_T2', 'Waktu_Approve_T2', 'Batas_Ujian_Ulang_T2_14HK'
   ];
 
-  const rows = records.map((r) => {
+  const rows = getPesertaRekap().map((r) => {
     const rincian = (r.kesalahan || [])
       .map((k) => {
         const obj = findKesalahanByKode(k);
@@ -2668,7 +2780,8 @@ function exportCsv() {
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `Rekap_SIMPRO_Uji_Praktik_SIM_${new Date().toISOString().slice(0, 10)}.csv`;
+  const tglFile = isAdminOfficerMode() ? tanggalKalender(document.getElementById('batchTanggal')?.value) || 'semua-tanggal' : getWibDateKeyFromIso();
+  a.download = `Rekap_SIMPRO_Uji_Praktik_SIM_${tglFile}.csv`;
   a.click();
   showToast('File CSV berhasil diunduh!');
 }
@@ -2766,7 +2879,7 @@ function hasUnsavedInput() {
   if (val('regNama') || val('regHp') || val('pinInput') || val('popupPinInput') || val('setPin') || val('setPinAdmin')) return true;
   if (activeMode === 'pemohon' && (val('regNoUjian') || val('cekNoInput'))) return true;
   if (document.getElementById('regSuccessBox')?.style.display === 'block') return true;
-  if (document.getElementById('a5Modal')?.classList.contains('open')) return true;
+  if (document.querySelector('#a5Modal.open, #cetakPopup.open')) return true;
   return Boolean(document.activeElement?.closest?.('#formSettings'));
 }
 
@@ -3044,8 +3157,41 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Batch A5 print controls
-  ['batchTahap', 'batchTanggal', 'batchKategori', 'batchStatus'].forEach((id) => {
+  ['batchTahap', 'batchKategori', 'batchStatus'].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', updateBatchCountBadge);
+  });
+  document.getElementById('cetakPesertaCari')?.addEventListener('input', renderCetakPeserta);
+  const inputTanggal = document.getElementById('batchTanggal');
+  if (inputTanggal && typeof pasangKalender === 'function') {
+    const opsiKalender = {
+      hitung: () => getSemuaPeserta().reduce((n, r) => {
+        getTanggalPeserta(r).forEach((k) => { n[k] = (n[k] || 0) + 1; });
+        return n;
+      }, {}),
+      onOpen: async () => {
+        if (!(await muatArsip()) && pengujiUnlocked) showToast('Arsip tanggal lain belum bisa diambil. Periksa internet Anda.');
+      }
+    };
+    pasangKalender(inputTanggal, opsiKalender);
+    const wadah = document.getElementById('kalenderCetak');
+    if (wadah) pasangKalender(inputTanggal, { ...opsiKalender, wadah });
+    inputTanggal.addEventListener('change', () => {
+      renderRekap();
+      muatArsip();
+    });
+  }
+  document.getElementById('btnBukaCetak')?.addEventListener('click', () => bukaCetakPopup(true));
+  document.getElementById('btnTutupCetak')?.addEventListener('click', () => bukaCetakPopup(false));
+  document.getElementById('cetakPopup')?.addEventListener('click', (e) => {
+    if (e.target.id === 'cetakPopup') bukaCetakPopup(false);
+    const jenis = e.target.closest('[data-cetak]')?.dataset.cetak;
+    if (jenis) pilihCetak(jenis);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const a5 = document.getElementById('a5Modal');
+    if (a5?.classList.contains('open')) a5.classList.remove('open');
+    else bukaCetakPopup(false);
   });
   document.getElementById('btnCetakMassalA5')?.addEventListener('click', cetakMassalA5);
 
@@ -3056,13 +3202,15 @@ document.addEventListener('DOMContentLoaded', () => {
         localStorage.setItem(LOCAL_CLEAR_AFTER_KEY, String(Date.now()));
       } catch (e) {}
       records = [];
+      historySearchCache = [];
+      arsipDimuatAt = 0;
       activeRecordNo = null;
       const formCard = document.getElementById('formPenilaianCard');
       if (formCard) formCard.style.display = 'none';
       setFloatingLiveBarVisible(false);
       saveLocal();
       renderAll();
-      showToast('Tampilan data lokal dikosongkan. Data lama tidak akan muncul kembali.');
+      showToast('Tampilan data lokal dikosongkan. Rekap per tanggal tetap bisa dibuka dari kalender.');
     }
   });
 
@@ -3103,7 +3251,7 @@ document.addEventListener('DOMContentLoaded', () => {
       reloadTimer = setInterval(reloadWhenIdle, 5000);
       reloadWhenIdle();
     });
-    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=37';
+    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=38';
     navigator.serviceWorker.register(swUrl).catch(() => {});
   }
 

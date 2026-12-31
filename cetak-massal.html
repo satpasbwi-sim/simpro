@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=37" />
+  <link rel="stylesheet" href="./styles.css?v=38" />
   <style>
     .batch-bar {
       background: linear-gradient(135deg, #081d38, #134074);
@@ -84,11 +84,8 @@
           </select>
         </div>
         <div class="form-group" style="margin:0;">
-          <label for="fTgl">Tanggal Ujian</label>
-          <select id="fTgl">
-            <option value="HARI INI">Hari Ini</option>
-            <option value="SEMUA">Semua Tanggal</option>
-          </select>
+          <label>Tanggal Ujian</label>
+          <input type="hidden" id="fTgl" value="HARI INI" />
         </div>
         <div class="form-group" style="margin:0;">
           <label for="fKat">Kategori</label>
@@ -147,9 +144,10 @@
   <!-- Area Cetak A5 Multi-Halaman -->
   <section id="printArea" aria-label="Area Cetak Massal A5"></section>
 
-  <script src="./qr.js?v=37"></script>
-  <script src="./rubrik.js?v=37"></script>
-  <script src="./a5.js?v=37"></script>
+  <script src="./qr.js?v=38"></script>
+  <script src="./rubrik.js?v=38"></script>
+  <script src="./a5.js?v=38"></script>
+  <script src="./kalender.js?v=38"></script>
   <script>
     const GAS_URL = 'https://script.google.com/macros/s/AKfycbx1VIrTmG13f1SU8WO-uI4Dk5sPZ1xj6YdYzRE_aCsD3gilm4JrumzeIPuxY4mtyysWVA/exec';
     const AUTH_TOKEN_KEY = 'simpro_session_token_v2_admin';
@@ -196,8 +194,7 @@
       document.getElementById('btnBatchLock').style.display = 'inline-flex';
     }
 
-    function renderFiltered() {
-      const tgl = document.getElementById('fTgl').value;
+    function getJobs(semuaTanggal) {
       const kat = document.getElementById('fKat').value;
       const st = document.getElementById('fStatus').value;
       const cari = (document.getElementById('fCari')?.value || '').trim().toUpperCase();
@@ -206,18 +203,22 @@
         String(r.noUjian || '').toUpperCase().includes(cari) ||
         String(r.nama || '').toUpperCase().includes(cari)
       );
-      const list = getA5PrintJobs(cocok, {
+      return getA5PrintJobs(cocok, {
         tahap: document.getElementById('fTahap').value,
         kategori: kat === 'SEMUA' ? '' : kat,
         status: st === 'SEMUA' ? '' : st,
-        tanggal: !cari && tgl === 'HARI INI' ? getWibDateKeyFromIso() : ''
+        tanggal: cari || semuaTanggal ? '' : tanggalKalender(document.getElementById('fTgl').value)
       });
+    }
+
+    function renderFiltered() {
+      const list = getJobs();
 
       document.getElementById('lblCount').textContent = list.length;
       const msg = document.getElementById('statusMsg');
       if (list.length === 0) {
         msg.className = 'alert alert-warn';
-        msg.innerHTML = 'Tidak ada data peserta yang cocok dengan filter di atas. Coba ubah filter Tanggal menjadi <strong>Semua Tanggal</strong>.';
+        msg.innerHTML = 'Tidak ada data peserta yang cocok dengan filter di atas. Coba pilih tanggal lain di kalender atau <strong>Semua Tanggal</strong>.';
         document.getElementById('previewList').innerHTML = '';
         document.getElementById('printArea').innerHTML = '';
         return;
@@ -279,7 +280,15 @@
       if (['1', '2', 'SEMUA'].includes(pTahap)) document.getElementById('fTahap').value = pTahap;
       if (['SEMUA', 'R2', 'R4'].includes(pKat)) document.getElementById('fKat').value = pKat;
       if (['SEMUA', 'LULUS', 'TIDAK LULUS'].includes(pStatus)) document.getElementById('fStatus').value = pStatus;
-      if (['HARI INI', 'SEMUA'].includes(pTgl)) document.getElementById('fTgl').value = pTgl;
+      if (['HARI INI', 'SEMUA'].includes(pTgl) || isTanggalKey(pTgl)) document.getElementById('fTgl').value = pTgl;
+      pasangKalender(document.getElementById('fTgl'), {
+        satuan: 'lembar',
+        hitung: () => getJobs(true).reduce((n, j) => {
+          const k = getWibDateKeyFromIso(j.waktu);
+          n[k] = (n[k] || 0) + 1;
+          return n;
+        }, {})
+      });
 
       ['fTahap', 'fTgl', 'fKat', 'fStatus'].forEach((id) => {
         document.getElementById(id).addEventListener('change', renderFiltered);

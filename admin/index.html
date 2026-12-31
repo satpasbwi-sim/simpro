@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="../styles.css?v=37" />
+  <link rel="stylesheet" href="../styles.css?v=38" />
 </head>
 <body>
   <!-- TOPBAR -->
@@ -442,6 +442,15 @@
         <button type="button" class="btn btn-primary" data-action="open-login-popup">🔓 Masuk PIN Admin</button>
       </div>
       <div id="rekapContent" style="display:none;">
+      <div class="card" id="cardTanggal">
+        <div class="card-title">Tanggal Ujian</div>
+        <p class="card-sub">Rekap, daftar peserta, cetak massal, dan unduhan CSV di halaman ini mengikuti tanggal yang dipilih.</p>
+        <div class="grid-2">
+          <div><input type="hidden" id="batchTanggal" value="HARI INI" /></div>
+          <button type="button" class="btn btn-gold" id="btnBukaCetak" aria-haspopup="dialog">🖨️ Cetak A5</button>
+        </div>
+        <p class="card-sub" id="rekapInfo" role="status" style="margin:10px 0 0;"></p>
+      </div>
       <div class="grid-4" style="margin-bottom:16px;">
         <div class="stat-card">
           <div class="stat-label">Total Peserta</div>
@@ -458,51 +467,6 @@
         <div class="stat-card">
           <div class="stat-label">Menunggu Uji</div>
           <div class="stat-value" id="statMenunggu" style="color:var(--amber);">0</div>
-        </div>
-      </div>
-
-      <!-- Cetak Massal A5 (Banyak Peserta Sekaligus) -->
-      <div class="card" id="cardBatchPrint">
-        <div class="card-title">
-          <span>🖨️ Cetak Massal A5 (Banyak Peserta Sekaligus)</span>
-          <span class="badge badge-r2" id="batchCountBadge">0 lembar A5</span>
-        </div>
-        <p class="card-sub">Untuk mencetak banyak pemohon sekaligus (1 peserta = 1 halaman A5 penuh dalam 1 kali klik Print), pilih filter di bawah ini:</p>
-        <div class="grid-4" style="margin-bottom:12px;">
-          <div class="form-group" style="margin:0;">
-            <label for="batchTahap">Tahap Ujian</label>
-            <select id="batchTahap">
-              <option value="1">Tahap I (Lapangan)</option>
-              <option value="2">Tahap II (Ruas Jalan)</option>
-              <option value="SEMUA">Tahap I &amp; II</option>
-            </select>
-          </div>
-          <div class="form-group" style="margin:0;">
-            <label for="batchTanggal">Tanggal Ujian</label>
-            <select id="batchTanggal">
-              <option value="TODAY">Hari Ini</option>
-              <option value="ALL">Semua Tanggal</option>
-            </select>
-          </div>
-          <div class="form-group" style="margin:0;">
-            <label for="batchKategori">Kategori</label>
-            <select id="batchKategori">
-              <option value="ALL">Semua (R2 &amp; R4)</option>
-              <option value="R2">Roda 2 (R2)</option>
-              <option value="R4">Roda 4 (R4)</option>
-            </select>
-          </div>
-          <div class="form-group" style="margin:0;">
-            <label for="batchStatus">Status Kelulusan</label>
-            <select id="batchStatus">
-              <option value="ASSESSED">Semua Sudah Dinilai</option>
-              <option value="LULUS">LULUS saja</option>
-              <option value="TIDAK LULUS">TIDAK LULUS saja</option>
-            </select>
-          </div>
-          <div class="form-group" style="margin:0; display:flex; align-items:flex-end;">
-            <button type="button" class="btn btn-primary btn-block" id="btnCetakMassalA5">🖨️ Cetak Massal A5</button>
-          </div>
         </div>
       </div>
 
@@ -662,6 +626,62 @@
     </div>
   </div>
 
+  <!-- POP-UP CETAK A5: PER PESERTA & MASSAL -->
+  <div class="popup-backdrop cetak-popup no-print" id="cetakPopup" role="dialog" aria-modal="true" aria-labelledby="cetakPopupJudul">
+    <div class="popup-card">
+      <div class="cetak-head">
+        <h2 id="cetakPopupJudul">🖨️ Cetak A5</h2>
+        <button type="button" id="btnTutupCetak" aria-label="Tutup">✕</button>
+      </div>
+      <div class="popup-body">
+        <div class="cetak-pilih">
+          <button type="button" data-cetak="peserta" aria-pressed="true">Per Peserta</button>
+          <button type="button" data-cetak="massal" aria-pressed="false">Massal</button>
+        </div>
+        <label>Tanggal Ujian</label>
+        <div id="kalenderCetak"></div>
+
+        <div id="panelCetakPeserta">
+          <label for="cetakPesertaCari">Cari peserta</label>
+          <input type="text" id="cetakPesertaCari" placeholder="No. Ujian atau nama" autocomplete="off" />
+          <p class="card-sub" id="cetakPesertaCount" role="status" style="margin:10px 0 0;"></p>
+          <div class="cetak-peserta" id="cetakPesertaList"></div>
+        </div>
+
+        <div id="panelCetakMassal" hidden>
+          <div>
+          <div class="form-group" style="margin:0;">
+            <label for="batchTahap">Tahap Ujian</label>
+            <select id="batchTahap">
+              <option value="1">Tahap I (Lapangan)</option>
+              <option value="2">Tahap II (Ruas Jalan)</option>
+              <option value="SEMUA">Tahap I &amp; II</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label for="batchKategori">Kategori</label>
+            <select id="batchKategori">
+              <option value="ALL">Semua (R2 &amp; R4)</option>
+              <option value="R2">Roda 2 (R2)</option>
+              <option value="R4">Roda 4 (R4)</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label for="batchStatus">Status Kelulusan</label>
+            <select id="batchStatus">
+              <option value="ASSESSED">Semua Sudah Dinilai</option>
+              <option value="LULUS">LULUS saja</option>
+              <option value="TIDAK LULUS">TIDAK LULUS saja</option>
+            </select>
+          </div>
+          </div>
+          <p class="card-sub" id="batchCountBadge" role="status" style="margin:12px 0;"></p>
+          <button type="button" class="btn btn-primary btn-block" id="btnCetakMassalA5">🖨️ Cetak Semua</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL PRATINJAU KERTAS A5 -->
   <div class="modal-backdrop no-print" id="a5Modal" role="dialog" aria-modal="true" aria-label="Pratinjau Cetak Kertas A5">
     <div class="modal-dialog">
@@ -696,10 +716,11 @@
 
   <div class="toast no-print" id="toast"></div>
 
-  <script>window.APP_PRESET = {"mode":"admin","assetBase":"../","swUrl":"./sw.js?v=37"};</script>
-  <script src="../qr.js?v=37"></script>
-  <script src="../rubrik.js?v=37"></script>
-  <script src="../a5.js?v=37"></script>
-  <script src="../app.js?v=37"></script>
+  <script>window.APP_PRESET = {"mode":"admin","assetBase":"../","swUrl":"./sw.js?v=38"};</script>
+  <script src="../qr.js?v=38"></script>
+  <script src="../rubrik.js?v=38"></script>
+  <script src="../a5.js?v=38"></script>
+  <script src="../kalender.js?v=38"></script>
+  <script src="../app.js?v=38"></script>
 </body>
 </html>
