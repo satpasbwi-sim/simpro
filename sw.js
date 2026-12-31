@@ -1,4 +1,4 @@
-const CACHE_NAME = 'simpro-satpas-bwi-v25';
+const CACHE_NAME = 'simpro-satpas-bwi-v26';
 const ASSETS = [
   './',
   './index.html',
@@ -6,10 +6,10 @@ const ASSETS = [
   './penguji-r4.html',
   './qr-pemohon.html',
   './cetak-massal.html',
-  './styles.css?v=25',
-  './rubrik.js?v=25',
-  './qr.js?v=25',
-  './app.js?v=25',
+  './styles.css?v=26',
+  './rubrik.js?v=26',
+  './qr.js?v=26',
+  './app.js?v=26',
   './manifest.json',
   './manifest-r2.json',
   './manifest-r4.json',
@@ -42,6 +42,9 @@ self.addEventListener('fetch', (event) => {
   }
 
   const url = new URL(req.url);
+  if (url.origin !== self.location.origin) {
+    return;
+  }
   const isStaticIcon = url.pathname.endsWith('.svg');
 
   if (isStaticIcon) {

@@ -745,25 +745,29 @@ function applyModeAndPopups() {
       const rekapGrid = document.getElementById('rekapGrid2');
       if (rekapGrid) rekapGrid.style.gridTemplateColumns = '1fr';
       const navRekap = document.getElementById('navBtnRekap');
-      if (navRekap) navRekap.textContent = '📊 Rekap';
+      if (navRekap) {
+        navRekap.innerHTML = `<svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg><span>Rekap</span>`;
+      }
     }
 
     if (isR2) {
+      document.body.classList.add('mode-r2');
       setKategoriFilter('R2');
       document.getElementById('brandLogo').src = './icon-r2.svg';
       document.getElementById('headerAppTitle').textContent = 'SIMPRO R2';
-      document.getElementById('navBtnPenguji').innerHTML = '🏍️ Penilaian Penguji R2 <span class="nav-badge" id="badgeAntrean">0</span>';
+      document.getElementById('navBtnPenguji').innerHTML = `<svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg><span>Penilaian R2</span><span class="nav-badge" id="badgeAntrean">0</span>`;
       document.getElementById('antreanTitle').textContent = `Antrean Uji Praktik R2 • ${namaPenguji}`;
-      document.getElementById('pengujiLoginTitle').textContent = '🏍️ SIMPRO R2 — Penilaian Penguji';
+      document.getElementById('pengujiLoginTitle').textContent = 'SIMPRO R2 — Penilaian Penguji';
       document.getElementById('pengujiPopupLogo').src = './icon-r2.svg';
       document.getElementById('pengujiPopupTitle').textContent = 'SIMPRO R2 • Penilaian Penguji';
     } else if (isR4) {
+      document.body.classList.add('mode-r4');
       setKategoriFilter('R4');
       document.getElementById('brandLogo').src = './icon-r4.svg';
       document.getElementById('headerAppTitle').textContent = 'SIMPRO R4';
-      document.getElementById('navBtnPenguji').innerHTML = '🚗 Penilaian Penguji R4 <span class="nav-badge" id="badgeAntrean">0</span>';
+      document.getElementById('navBtnPenguji').innerHTML = `<svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg><span>Penilaian R4</span><span class="nav-badge" id="badgeAntrean">0</span>`;
       document.getElementById('antreanTitle').textContent = `Antrean Uji Praktik R4 • ${namaPenguji}`;
-      document.getElementById('pengujiLoginTitle').textContent = '🚗 SIMPRO R4 — Penilaian Penguji';
+      document.getElementById('pengujiLoginTitle').textContent = 'SIMPRO R4 — Penilaian Penguji';
       document.getElementById('pengujiPopupLogo').src = './icon-r4.svg';
       document.getElementById('pengujiPopupTitle').textContent = 'SIMPRO R4 • Penilaian Penguji';
     }
@@ -895,14 +899,14 @@ function updateGuidePreview() {
   badge.className = `badge ${info.kategori === 'R2' ? 'badge-r2' : 'badge-r4'}`;
 
   const rubrik = getRubrikByGolongan(kode, false);
+  const materiList = rubrik.filter((s) => !s.materi.startsWith('5.') && !s.materi.startsWith('0.'));
   const container = document.getElementById('guideMateriContent');
-  container.innerHTML = rubrik
-    .filter((s) => !s.materi.startsWith('5.') && !s.materi.startsWith('0.'))
+  container.innerHTML = materiList
     .map(
       (s) => `
-      <div style="border-left:3px solid var(--navy); padding:6px 10px; margin-bottom:8px; background:#f8fafc; border-radius:6px;">
-        <div style="font-weight:800; font-size:0.86rem; color:var(--navy);">${escapeHtml(s.materi)}</div>
-        <div style="font-size:0.8rem; color:var(--muted);">${escapeHtml(s.ringkasan)}</div>
+      <div class="guide-materi-item">
+        <div class="guide-materi-title">${escapeHtml(s.materi)}</div>
+        <div class="guide-materi-desc">${escapeHtml(s.ringkasan)}</div>
       </div>`
     )
     .join('');
@@ -911,6 +915,11 @@ function updateGuidePreview() {
   document.getElementById('guidePencerahanList').innerHTML = pencerahan
     .map((p) => `<li>${escapeHtml(p)}</li>`)
     .join('');
+
+  const materiCountEl = document.getElementById('guideMateriCount');
+  if (materiCountEl) materiCountEl.textContent = `${materiList.length} Materi`;
+  const pencerahanCountEl = document.getElementById('guidePencerahanCount');
+  if (pencerahanCountEl) pencerahanCountEl.textContent = `${pencerahan.length} Poin`;
 }
 
 async function handleDaftarSubmit(e) {
@@ -1179,38 +1188,107 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
        </div>`
     : '';
 
+  const step2State = rec.status === 'MENUNGGU' ? 'active' : rec.status === 'TIDAK HADIR' ? 'warn' : 'done';
+  const step3State =
+    rec.status === 'LULUS'
+      ? 'done-lulus'
+      : rec.status === 'TIDAK LULUS'
+      ? 'done-tidak'
+      : rec.status === 'TIDAK HADIR'
+      ? 'done-absent'
+      : 'pending';
+  const step3Label =
+    rec.status === 'LULUS'
+      ? 'Lulus'
+      : rec.status === 'TIDAK LULUS'
+      ? 'Belum Lulus'
+      : rec.status === 'TIDAK HADIR'
+      ? 'Tidak Hadir'
+      : 'Hasil Akhir';
+
+  const heroSvg =
+    rec.status === 'LULUS'
+      ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>`
+      : rec.status === 'TIDAK LULUS'
+      ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>`
+      : rec.status === 'TIDAK HADIR'
+      ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="8" y1="12" x2="16" y2="12"></line></svg>`
+      : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>`;
+
   out.innerHTML = `
-    <div class="card">
+    <div class="card result-pass">
+      <div class="status-stepper" aria-label="Tahapan Proses Uji Praktik">
+        <div class="step-item done">
+          <span class="step-dot">✓</span>
+          <span class="step-label">Terdaftar</span>
+        </div>
+        <div class="step-line ${step2State === 'done' ? 'filled' : ''}"></div>
+        <div class="step-item ${step2State}">
+          <span class="step-dot">${step2State === 'done' ? '✓' : '2'}</span>
+          <span class="step-label">Uji Lapangan</span>
+        </div>
+        <div class="step-line ${step3State !== 'pending' ? 'filled' : ''}"></div>
+        <div class="step-item ${step3State}">
+          <span class="step-dot">${rec.status === 'LULUS' ? '✓' : rec.status === 'TIDAK LULUS' ? '!' : '3'}</span>
+          <span class="step-label">${step3Label}</span>
+        </div>
+      </div>
+
       <div class="result-hero ${heroClass}">
-        <div style="font-size:0.82rem; opacity:0.9; font-weight:700;">HASIL UJIAN PRAKTIK SIM • ${escapeHtml(settings.namaSatpas)}</div>
-        <h2>${heroLabel}</h2>
-        <div style="margin-top:4px; font-size:0.95rem;">No. Ujian: <strong>${escapeHtml(rec.noUjian)}</strong> • ${escapeHtml(rec.nama)}</div>
+        <div class="result-hero-icon" aria-hidden="true">${heroSvg}</div>
+        <div class="result-hero-org">HASIL UJIAN PRAKTIK SIM • ${escapeHtml(settings.namaSatpas)}</div>
+        <h2>${heroLabel.replace(/^[✅❌⚪⏳]\s*/, '')}</h2>
+        <div class="result-hero-meta">
+          <span class="result-no-pill">No. ${escapeHtml(rec.noUjian)}</span>
+          <span class="result-name-txt">${escapeHtml(rec.nama)}</span>
+        </div>
       </div>
 
       ${archiveNoticeHtml}
 
-      <div class="grid-2" style="margin-bottom:14px;">
-        <div>
-          <table style="font-size:0.85rem;">
-            <tr><td style="width:42%; color:var(--muted);">Golongan SIM</td><td><strong>${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</strong></td></tr>
-            <tr><td style="color:var(--muted);">Tahap / Jenis</td><td>${escapeHtml(rec.permohonan)}</td></tr>
-            <tr><td style="color:var(--muted);">Waktu Daftar</td><td>${formatDateTimeID(rec.waktuDaftar)}</td></tr>
-            <tr><td style="color:var(--muted);">Waktu Approve</td><td>${formatDateTimeID(rec.waktuApprove)}</td></tr>
-            <tr><td style="color:var(--muted);">Kode Verifikasi</td><td><strong>${escapeHtml(rec.kodeVerifikasi || '-')}</strong></td></tr>
-            <tr><td style="color:var(--muted);">Penguji Praktik</td><td>${escapeHtml(rec.penguji1Nama || '-')}</td></tr>
-          </table>
+      <div class="pass-info-grid">
+        <div class="pass-info-cell">
+          <span class="pass-info-lbl">Golongan SIM</span>
+          <strong class="pass-info-val">${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</strong>
         </div>
-        <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; background:#f8fafc; border-radius:12px; padding:14px; border:1px solid #e2e8f0;">
-          ${generateQRSvg(cekUrl, 128)}
-          <small style="color:var(--muted); text-align:center;">QR Verifikasi Hasil Digital<br/><strong>${escapeHtml(rec.noUjian)}</strong></small>
+        <div class="pass-info-cell">
+          <span class="pass-info-lbl">Tahap / Jenis</span>
+          <strong class="pass-info-val">${escapeHtml(rec.permohonan)}</strong>
+        </div>
+        <div class="pass-info-cell">
+          <span class="pass-info-lbl">Waktu Daftar</span>
+          <strong class="pass-info-val">${formatDateTimeID(rec.waktuDaftar)}</strong>
+        </div>
+        <div class="pass-info-cell">
+          <span class="pass-info-lbl">Waktu Approve</span>
+          <strong class="pass-info-val">${formatDateTimeID(rec.waktuApprove)}</strong>
+        </div>
+        <div class="pass-info-cell">
+          <span class="pass-info-lbl">Kode Verifikasi</span>
+          <strong class="pass-info-val">${escapeHtml(rec.kodeVerifikasi || '-')}</strong>
+        </div>
+        <div class="pass-info-cell">
+          <span class="pass-info-lbl">Penguji Praktik</span>
+          <strong class="pass-info-val">${escapeHtml(rec.penguji1Nama || '-')}</strong>
         </div>
       </div>
 
-      ${detailHtml}
+      <div class="pass-divider" aria-hidden="true"></div>
 
-      ${rec.catatan ? `<div class="alert alert-info" style="margin-top:10px;"><strong>Catatan Penguji:</strong> ${escapeHtml(rec.catatan)}</div>` : ''}
-
-      ${adminPrintBarHtml}
+      <div class="pass-qr-section">
+        <div class="pass-qr-box">
+          ${generateQRSvg(cekUrl, 124)}
+          <div class="pass-qr-caption">
+            <span class="pass-qr-tag">QR VERIFIKASI RESMI</span>
+            <strong>${escapeHtml(rec.noUjian)}</strong>
+          </div>
+        </div>
+        <div class="pass-detail-col">
+          ${detailHtml}
+          ${rec.catatan ? `<div class="alert alert-info" style="margin-top:10px;"><strong>Catatan Penguji:</strong> ${escapeHtml(rec.catatan)}</div>` : ''}
+          ${adminPrintBarHtml}
+        </div>
+      </div>
     </div>
   `;
 }
@@ -2376,7 +2454,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    navigator.serviceWorker.register('./sw.js?v=25').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=26').catch(() => {});
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {
