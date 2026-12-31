@@ -105,13 +105,14 @@ function getSessionCutoffWibMs_() {
   const WIB_OFFSET = 7 * 60 * 60 * 1000;
   const nowUtc = Date.now();
   const wibNow = new Date(nowUtc + WIB_OFFSET);
-  const today16WibUtc = Date.UTC(
-    wibNow.getUTCFullYear(),
-    wibNow.getUTCMonth(),
-    wibNow.getUTCDate(),
-    16 - 7, 0, 0, 0
-  );
-  return nowUtc >= today16WibUtc ? today16WibUtc : (today16WibUtc - 24 * 60 * 60 * 1000);
+  const y = wibNow.getUTCFullYear();
+  const m = wibNow.getUTCMonth();
+  const d = wibNow.getUTCDate();
+  const today00WibUtc = Date.UTC(y, m, d, 0, 0, 0, 0) - WIB_OFFSET;
+  const today16WibUtc = Date.UTC(y, m, d, 16, 0, 0, 0) - WIB_OFFSET;
+  // Sebelum 16.00 WIB: hanya tampilkan data tanggal hari ini (mulai 00.00 WIB)
+  // Mulai 16.00 WIB ke atas: reset otomatis tampilkan hanya data pasca 16.00 WIB
+  return nowUtc >= today16WibUtc ? today16WibUtc : today00WibUtc;
 }
 
 /**

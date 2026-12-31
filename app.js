@@ -8,6 +8,7 @@ const STORAGE_KEY = 'simpro_records_v1';
 const SETTINGS_KEY = 'simpro_settings_v1';
 const AUTH_TOKEN_KEY = 'simpro_session_token_v2';
 const LEGACY_AUTH_KEY = 'simpro_penguji_auth_v1';
+const LOCAL_CLEAR_AFTER_KEY = 'simpro_local_clear_after_v1';
 const NO_UJIAN_REGEX = /^[A-Z0-9][A-Z0-9._-]{0,29}$/;
 
 const DEFAULT_SETTINGS = {
@@ -134,22 +135,29 @@ function findRecordByNo(noUjian) {
   return null;
 }
 
-// -------------------- RESET OTOMATIS HARIAN PUKUL 16.00 WIB --------------------
+// -------------------- RESET OTOMATIS HARIAN (00.00 WIB & 16.00 WIB) --------------------
 function getSessionCutoffWibMs() {
   const WIB_OFFSET = 7 * 60 * 60 * 1000;
   const nowUtc = Date.now();
   const wibNow = new Date(nowUtc + WIB_OFFSET);
-  const today16WibUtc = Date.UTC(
-    wibNow.getUTCFullYear(),
-    wibNow.getUTCMonth(),
-    wibNow.getUTCDate(),
-    16 - 7, 0, 0, 0
-  );
-  return nowUtc >= today16WibUtc ? today16WibUtc : (today16WibUtc - 24 * 60 * 60 * 1000);
+  const y = wibNow.getUTCFullYear();
+  const m = wibNow.getUTCMonth();
+  const d = wibNow.getUTCDate();
+  const today00WibUtc = Date.UTC(y, m, d, 0, 0, 0, 0) - WIB_OFFSET;
+  const today16WibUtc = Date.UTC(y, m, d, 16, 0, 0, 0) - WIB_OFFSET;
+  return nowUtc >= today16WibUtc ? today16WibUtc : today00WibUtc;
+}
+
+function getEffectiveCutoffMs() {
+  let manualClearMs = 0;
+  try {
+    manualClearMs = Number(localStorage.getItem(LOCAL_CLEAR_AFTER_KEY) || 0) || 0;
+  } catch (e) {}
+  return Math.max(getSessionCutoffWibMs(), manualClearMs);
 }
 
 function purgeExpiredDailyRecords(notify = false) {
-  const cutoffMs = getSessionCutoffWibMs();
+  const cutoffMs = getEffectiveCutoffMs();
   const before = records.length;
   records = records.filter((r) => {
     const refIso = r.waktuApprove || r.waktuDaftar;
@@ -477,8 +485,14 @@ async function syncPullAll(silent = false) {
     if (json && json.ok && Array.isArray(json.records)) {
       if (json.settings) applyServerSettings(json.settings);
       const localSigMap = new Map(records.map((r) => [r.noUjian.toUpperCase(), r.ttd1 || '']));
-      // Google Sheets menjadi satu-satunya sumber kebenaran sesi aktif
+      const effectiveCutoff = getEffectiveCutoffMs();
+      // Google Sheets menjadi sumber kebenaran sesi aktif, tetap menghormati tombol Kosongkan Cache Lokal
       records = json.records
+        .filter((srv) => {
+          const refIso = srv.waktuApprove || srv.waktuDaftar;
+          const ts = refIso ? new Date(refIso).getTime() : 0;
+          return ts >= effectiveCutoff;
+        })
         .map((srv) => ({
           ...srv,
           ttd1: localSigMap.get(String(srv.noUjian || '').toUpperCase()) || '',
@@ -643,7 +657,7 @@ function applyModeAndPopups() {
 
     if (isR2 || isR4) {
       document.body.classList.add('mode-examiner');
-      ['pengujiHeaderActions', 'syncStatusPill', 'btnTopQrPemohon', 'btnTopLock', 'btnClosePengujiPopup', 'cardBatchPrint', 'cardQuickLinks', 'cardSettings'].forEach((id) => {
+      ['pengujiHeaderActions', 'syncStatusPill', 'btnTopQrPemohon', 'btnTopLock', 'btnClosePengujiPopup', 'cardBatchPrint', 'cardQuickLinks', 'cardSettings', 'rekapTableTitle', 'btnExportCsv'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
       });
@@ -2034,11 +2048,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btnExportCsv')?.addEventListener('click', exportCsv);
   document.getElementById('btnResetData')?.addEventListener('click', () => {
-    if (confirm('Kosongkan cache tampilan lokal di perangkat ini? (Data di Google Sheets tetap aman)')) {
+    if (confirm('Kosongkan tampilan data di perangkat ini? (Data riwayat di Google Sheets tetap aman, dan peserta baru setelah ini tetap muncul otomatis)')) {
+      try {
+        localStorage.setItem(LOCAL_CLEAR_AFTER_KEY, String(Date.now()));
+      } catch (e) {}
       records = [];
+      activeRecordNo = null;
+      const formCard = document.getElementById('formPenilaianCard');
+      if (formCard) formCard.style.display = 'none';
       saveLocal();
       renderAll();
-      showToast('Cache lokal dikosongkan.');
+      showToast('Tampilan data lokal dikosongkan. Data lama tidak akan muncul kembali.');
     }
   });
 
@@ -2061,7 +2081,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    navigator.serviceWorker.register('./sw.js?v=21').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=22').catch(() => {});
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {
