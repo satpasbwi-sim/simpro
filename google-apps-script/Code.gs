@@ -630,7 +630,7 @@ function doPost(e) {
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     const action = String(body.action || '').trim();
 
-    // 1. LOGIN PETUGAS (Verifikasi PIN di server -> kembalikan token sesi)
+    // 1. LOGIN PETUGAS (Verifikasi PIN di server -> kembalikan token sesi + antrean aktif dalam 1 round-trip!)
     if (action === 'login') {
       const throttle = checkLoginThrottle_();
       if (throttle.blocked) {
@@ -644,12 +644,34 @@ function doPost(e) {
       }
       clearLoginFailure_();
       const session = createSessionToken_();
-      return jsonOut_({
+      const resp = {
         ok: true,
         token: session.token,
         expiresAt: session.expiresAt,
         settings: getStoredSettings_()
-      });
+      };
+      if (body.includeRecords) {
+        try {
+          const ss = getTargetSpreadsheet_();
+          const sh = getOrCreateDataSheet_(ss);
+          autoResetPrintSheetsIfNewDay_(ss);
+          const values = sh.getDataRange().getValues();
+          const cutoffMs = getSessionCutoffWibMs_();
+          const activeRecords = [];
+          if (values.length > 1) {
+            const colMap = buildColumnMap_(values[0]);
+            for (let i = 1; i < values.length; i++) {
+              if (!String(values[i][colMap.noUjian] || '').trim()) continue;
+              const rec = rowToRecord_(values[i], colMap, false);
+              const refIso = rec.waktuApprove || rec.waktuDaftar;
+              const ts = refIso ? new Date(refIso).getTime() : 0;
+              if (ts >= cutoffMs) activeRecords.push(rec);
+            }
+          }
+          resp.records = activeRecords.reverse();
+        } catch (recErr) {}
+      }
+      return jsonOut_(resp);
     }
 
     // 2. LOGOUT PETUGAS (Cabut token sesi)

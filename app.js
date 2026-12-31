@@ -44,8 +44,13 @@ let activeRecordNo = null;
 let activeKategoriFilter = 'ALL'; // 'ALL' | 'R2' | 'R4'
 let activeAntreanStatusFilter = 'ALL'; // 'ALL' | 'MENUNGGU' | 'ASSESSED'
 let activeMode = 'default';       // 'default' | 'pemohon' | 'penguji' | 'penguji-r2' | 'penguji-r4'
+let isInitialQueueLoading = false;
 let deferredInstallPrompt = null;
 let sigPad1 = null;
+
+function getAssetBase() {
+  return (window.APP_PRESET && window.APP_PRESET.assetBase) || './';
+}
 
 function isExaminerOnlyMode() {
   return activeMode === 'penguji-r2' || activeMode === 'penguji-r4';
@@ -146,9 +151,13 @@ function generateVerifyCode(noUjian) {
 }
 
 function buildCekUrl(noUjian) {
-  const dir = window.location.origin && window.location.origin !== 'null'
-    ? `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, '')}`
-    : 'https://satpasbwi-sim.github.io/simpro/';
+  let dir = 'https://satpasbwi-sim.github.io/simpro/';
+  if (window.location.origin && window.location.origin !== 'null') {
+    const cleanPath = window.location.pathname
+      .replace(/[^/]*$/, '')
+      .replace(/\/(r2|r4)\/$/, '/');
+    dir = `${window.location.origin}${cleanPath}`;
+  }
   return `${dir}index.html?mode=pemohon&cek=${encodeURIComponent(noUjian)}`;
 }
 
@@ -347,14 +356,45 @@ async function loginWithPin(pin) {
     const res = await fetch(settings.gasUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'login', pin })
+      body: JSON.stringify({ action: 'login', pin, includeRecords: true })
     });
     const json = await res.json();
     if (json && json.ok && json.token) {
       saveAuthToken(json.token);
       if (json.settings) applyServerSettings(json.settings);
+
+      // Jika server langsung mengembalikan records sesi aktif (1 round-trip), pakai langsung!
+      if (Array.isArray(json.records)) {
+        const localSigMap = new Map(records.map((r) => [r.noUjian.toUpperCase(), r.ttd1 || '']));
+        const effectiveCutoff = getEffectiveCutoffMs();
+        records = json.records
+          .filter((srv) => {
+            const refIso = srv.waktuApprove || srv.waktuDaftar;
+            const ts = refIso ? new Date(refIso).getTime() : 0;
+            return ts >= effectiveCutoff;
+          })
+          .map((srv) => ({
+            ...srv,
+            ttd1: localSigMap.get(String(srv.noUjian || '').toUpperCase()) || '',
+            ttd2: ''
+          }))
+          .sort((a, b) => String(b.waktuDaftar || '').localeCompare(String(a.waktuDaftar || '')));
+        saveLocal();
+        updateSyncIndicator('online', 'Terhubung Google Sheets');
+        isInitialQueueLoading = false;
+        unlockPengujiUI(true);
+        return { ok: true };
+      }
+
+      // Buka tampilan penguji SEGERA tanpa memblokir tombol login, lalu tarik antrean di latar belakang
+      isInitialQueueLoading = records.length === 0;
       unlockPengujiUI(true);
-      await syncPullAll(true);
+      syncPullAll(true).finally(() => {
+        if (isInitialQueueLoading) {
+          isInitialQueueLoading = false;
+          renderAntrean();
+        }
+      });
       return { ok: true };
     }
     return { ok: false, error: (json && json.error) || 'PIN petugas tidak sesuai.' };
@@ -755,25 +795,26 @@ function applyModeAndPopups() {
       }
     }
 
+    const assetBase = getAssetBase();
     if (isR2) {
       document.body.classList.add('mode-r2');
       setKategoriFilter('R2');
-      document.getElementById('brandLogo').src = './icon-r2.svg';
+      document.getElementById('brandLogo').src = `${assetBase}icon-r2.svg`;
       document.getElementById('headerAppTitle').textContent = 'SIMPRO R2';
       document.getElementById('navBtnPenguji').innerHTML = `<svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg><span>Penilaian R2</span><span class="nav-badge" id="badgeAntrean">0</span>`;
       document.getElementById('antreanTitle').textContent = `Antrean Uji Praktik R2 • ${namaPenguji}`;
       document.getElementById('pengujiLoginTitle').textContent = 'SIMPRO R2 — Penilaian Penguji';
-      document.getElementById('pengujiPopupLogo').src = './icon-r2.svg';
+      document.getElementById('pengujiPopupLogo').src = `${assetBase}icon-r2.svg`;
       document.getElementById('pengujiPopupTitle').textContent = 'SIMPRO R2 • Penilaian Penguji';
     } else if (isR4) {
       document.body.classList.add('mode-r4');
       setKategoriFilter('R4');
-      document.getElementById('brandLogo').src = './icon-r4.svg';
+      document.getElementById('brandLogo').src = `${assetBase}icon-r4.svg`;
       document.getElementById('headerAppTitle').textContent = 'SIMPRO R4';
       document.getElementById('navBtnPenguji').innerHTML = `<svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg><span>Penilaian R4</span><span class="nav-badge" id="badgeAntrean">0</span>`;
       document.getElementById('antreanTitle').textContent = `Antrean Uji Praktik R4 • ${namaPenguji}`;
       document.getElementById('pengujiLoginTitle').textContent = 'SIMPRO R4 — Penilaian Penguji';
-      document.getElementById('pengujiPopupLogo').src = './icon-r4.svg';
+      document.getElementById('pengujiPopupLogo').src = `${assetBase}icon-r4.svg`;
       document.getElementById('pengujiPopupTitle').textContent = 'SIMPRO R4 • Penilaian Penguji';
     }
 
@@ -1406,7 +1447,9 @@ function renderAntrean() {
   });
 
   if (list.length === 0) {
-    const emptyMsg = activeAntreanStatusFilter === 'MENUNGGU'
+    const emptyMsg = isInitialQueueLoading
+      ? '🔄 Memuat data antrean terbaru dari Google Sheets...'
+      : activeAntreanStatusFilter === 'MENUNGGU'
       ? 'Tidak ada peserta yang menunggu penilaian.'
       : activeAntreanStatusFilter === 'ASSESSED'
       ? 'Belum ada peserta yang selesai dinilai.'
@@ -2639,7 +2682,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.print();
   });
 
-  // PWA Service Worker (Network-first & auto-sync versi baru agar tidak terjadi mismatch)
+  // PWA Service Worker (scope terisolasi per aplikasi: root / r2 / r4)
   if ('serviceWorker' in navigator) {
     let swRefreshing = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -2647,7 +2690,8 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    navigator.serviceWorker.register('./sw.js?v=27').catch(() => {});
+    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=28';
+    navigator.serviceWorker.register(swUrl).catch(() => {});
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {
@@ -2657,19 +2701,22 @@ document.addEventListener('DOMContentLoaded', () => {
     const btn = document.getElementById('btnInstallPwa');
     if (!btn) return;
     btn.style.display = 'inline-flex';
-    btn.addEventListener('click', async () => {
+    btn.onclick = async () => {
       if (!deferredInstallPrompt) return;
       deferredInstallPrompt.prompt();
       await deferredInstallPrompt.userChoice;
       deferredInstallPrompt = null;
       btn.style.display = 'none';
-    });
+    };
   });
 
   applyModeAndPopups();
   renderAll();
   if (settings.gasUrl) {
-    if (authToken) syncPullAll(true);
-    else fetchPublicConfig();
+    if (authToken) {
+      syncPullAll(true);
+    } else if (!isExaminerOnlyMode()) {
+      fetchPublicConfig();
+    }
   }
 });

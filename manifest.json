@@ -1,10 +1,12 @@
 {
+  "id": "/simpro/index.html",
   "name": "SIMPRO — Sistem Penilaian Praktik SIM Online",
   "short_name": "SIMPRO",
   "description": "Sistem Penilaian Praktik SIM Online (R2 & R4) — Satpas Polresta Banyuwangi - Pokja Praktik SIM",
-  "start_url": "./index.html?mode=pemohon",
+  "start_url": "/simpro/index.html?mode=pemohon",
+  "scope": "/simpro/index.html",
   "display": "standalone",
-  "orientation": "portrait-primary",
+  "orientation": "any",
   "background_color": "#081d38",
   "theme_color": "#081d38",
   "lang": "id",
@@ -20,17 +22,17 @@
     {
       "name": "Daftar Pemohon",
       "short_name": "Daftar",
-      "url": "./index.html?mode=pemohon"
+      "url": "/simpro/index.html?mode=pemohon"
     },
     {
       "name": "SIMPRO R2",
       "short_name": "SIMPRO R2",
-      "url": "./penguji-r2.html"
+      "url": "/simpro/r2/"
     },
     {
       "name": "SIMPRO R4",
       "short_name": "SIMPRO R4",
-      "url": "./penguji-r4.html"
+      "url": "/simpro/r4/"
     }
   ]
 }

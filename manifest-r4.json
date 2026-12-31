@@ -1,12 +1,14 @@
 {
+  "id": "/simpro/r4/",
   "name": "SIMPRO R4 — Penguji Praktik SIM",
   "short_name": "SIMPRO R4",
   "description": "SIMPRO R4 (Aipda Sri Hadi Utomo, S.H.) — Sistem Penilaian Praktik SIM Online Roda 4 Satpas Polresta Banyuwangi",
-  "start_url": "./penguji-r4.html",
+  "start_url": "/simpro/r4/",
+  "scope": "/simpro/r4/",
   "display": "standalone",
-  "orientation": "portrait-primary",
-  "background_color": "#0b2545",
-  "theme_color": "#0b2545",
+  "orientation": "any",
+  "background_color": "#1e1145",
+  "theme_color": "#1e1145",
   "lang": "id",
   "icons": [
     {

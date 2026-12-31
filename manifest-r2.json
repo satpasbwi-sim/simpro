@@ -1,12 +1,14 @@
 {
+  "id": "/simpro/r2/",
   "name": "SIMPRO R2 — Penguji Praktik SIM",
   "short_name": "SIMPRO R2",
   "description": "SIMPRO R2 (Aiptu Bakhrul Ilmi, S.H.) — Sistem Penilaian Praktik SIM Online Roda 2 Satpas Polresta Banyuwangi",
-  "start_url": "./penguji-r2.html",
+  "start_url": "/simpro/r2/",
+  "scope": "/simpro/r2/",
   "display": "standalone",
-  "orientation": "portrait-primary",
-  "background_color": "#081d38",
-  "theme_color": "#081d38",
+  "orientation": "any",
+  "background_color": "#08254d",
+  "theme_color": "#08254d",
   "lang": "id",
   "icons": [
     {

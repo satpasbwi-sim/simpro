@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#08254d" />
+  <title>SIMPRO R2 (Aiptu Bakhrul Ilmi, S.H.) — Satpas Polresta Banyuwangi</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="../icon-r2.svg" />
+  <link rel="preconnect" href="https://script.google.com" />
+  <link rel="preconnect" href="https://script.googleusercontent.com" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../styles.css?v=28" />
+</head>
+<body>
+  <!-- TOPBAR -->
+  <header class="topbar no-print">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img id="brandLogo" src="../icon.svg" alt="Logo Satpas Polresta Banyuwangi" />
+        <div>
+          <h1 id="headerAppTitle">SIMPRO</h1>
+          <small id="headerSatpasName">Satpas Polresta Banyuwangi - Pokja Praktik SIM</small>
+        </div>
+      </div>
+      <div class="status-pills">
+        <span class="pill" id="syncStatusPill" style="display:none;">
+          <span class="pill-dot" id="syncDot"></span>
+          <span id="syncText">Terhubung Google Sheets</span>
+        </span>
+        <a class="btn btn-outline btn-sm" id="btnTopQrPemohon" href="../qr-pemohon.html" style="background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.3); text-decoration:none;">📱 QR Pemohon</a>
+        <button type="button" class="btn btn-outline btn-sm" id="btnTopLock" style="display:none; background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.3);" title="Kunci Sesi Petugas">🔒 Kunci</button>
+        <button class="btn btn-gold btn-sm" id="btnInstallPwa" style="display:none;">+ Install Aplikasi</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- NAVIGATION -->
+  <nav class="nav-wrap no-print">
+    <div class="nav-tabs" id="mainNavTabs">
+      <button class="nav-btn active" data-tab="pemohon">Daftar Pemohon</button>
+      <button class="nav-btn" data-tab="cek-hasil">Cek Hasil Peserta</button>
+      <button class="nav-btn officer-only" data-tab="penguji" id="navBtnPenguji">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+        <span>Penilaian Penguji R2</span>
+        <span class="nav-badge" id="badgeAntrean">0</span>
+      </button>
+      <button class="nav-btn officer-only" data-tab="monitor">Hasil Ujian Praktik</button>
+      <button class="nav-btn officer-only" data-tab="rekap" id="navBtnRekap">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+        <span>Rekap</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- MAIN CONTENT -->
+  <main class="container no-print">
+
+    <!-- ==================== TAB 1: DAFTAR PEMOHON ==================== -->
+    <section class="tab-panel active" id="tab-pemohon">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title">Pendaftaran Peserta Uji Praktik SIM</div>
+          <p class="card-sub">Pemohon mengisi No. Ujian, Nama, dan Golongan SIM sebelum memasuki lapangan uji praktik (R2 / R4).</p>
+
+          <form id="formDaftar">
+            <div class="form-group">
+              <label for="regNoUjian">Nomor Ujian / Nomor Antrean *</label>
+              <div class="input-row">
+                <input type="text" id="regNoUjian" placeholder="Contoh: UP-2026-001" maxlength="30" pattern="[A-Za-z0-9._-]{1,30}" title="Hanya huruf, angka, titik, garis bawah, atau tanda hubung (maks. 30 karakter)" required autocomplete="off" />
+                <button type="button" class="btn btn-outline btn-sm" id="btnAutoNo">Auto No.</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="regNama">Nama Lengkap Pemohon (Sesuai e-KTP) *</label>
+              <input type="text" id="regNama" placeholder="Masukkan nama lengkap pemohon" required autocomplete="off" />
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="regGolonganBtn">Golongan SIM *</label>
+                <div class="gol-picker" id="golPickerWrap">
+                  <button type="button" id="regGolonganBtn" class="gol-trigger" aria-haspopup="listbox" aria-expanded="false">
+                    <span id="regGolonganLabel" class="gol-trigger-text">SIM C · Motor ≤ 250 cc</span>
+                    <span class="gol-caret" aria-hidden="true">▾</span>
+                  </button>
+                  <div class="gol-menu" id="regGolonganMenu" role="listbox" aria-label="Pilih Golongan SIM"></div>
+                  <select id="regGolongan" class="sr-only-select" required tabindex="-1" aria-hidden="true"></select>
+                </div>
+                <small id="regGolonganDesc" class="field-hint"></small>
+              </div>
+              <div class="form-group">
+                <label for="regPermohonanBtn">Jenis / Tahap Ujian *</label>
+                <div class="gol-picker" id="permohonanPickerWrap">
+                  <button type="button" id="regPermohonanBtn" class="gol-trigger" aria-haspopup="listbox" aria-expanded="false">
+                    <span id="regPermohonanLabel" class="gol-trigger-text">SIM Baru · Uji ke-1</span>
+                    <span class="gol-caret" aria-hidden="true">▾</span>
+                  </button>
+                  <div class="gol-menu" id="regPermohonanMenu" role="listbox" aria-label="Pilih Jenis / Tahap Ujian">
+                    <button type="button" class="gol-option selected" role="option" aria-selected="true" data-action="pick-permohonan" data-val="SIM Baru" data-label="SIM Baru · Uji ke-1">
+                      <span class="gol-opt-main">
+                        <span class="gol-opt-name">SIM Baru</span>
+                        <span class="gol-opt-sub">· Uji ke-1</span>
+                      </span>
+                    </button>
+                    <button type="button" class="gol-option" role="option" aria-selected="false" data-action="pick-permohonan" data-val="Peningkatan Golongan" data-label="Peningkatan Golongan · Naik Gol.">
+                      <span class="gol-opt-main">
+                        <span class="gol-opt-name">Peningkatan Golongan</span>
+                        <span class="gol-opt-sub">· Naik Gol.</span>
+                      </span>
+                    </button>
+                    <button type="button" class="gol-option" role="option" aria-selected="false" data-action="pick-permohonan" data-val="Ujian Ulang ke-1" data-label="Ujian Ulang ke-1 · 14 Hari Kerja">
+                      <span class="gol-opt-main">
+                        <span class="gol-opt-name">Ujian Ulang ke-1</span>
+                        <span class="gol-opt-sub">· 14 Hari Kerja</span>
+                      </span>
+                    </button>
+                    <button type="button" class="gol-option" role="option" aria-selected="false" data-action="pick-permohonan" data-val="Ujian Ulang ke-2" data-label="Ujian Ulang ke-2 · Kesempatan Terakhir">
+                      <span class="gol-opt-main">
+                        <span class="gol-opt-name">Ujian Ulang ke-2</span>
+                        <span class="gol-opt-sub">· Kesempatan Terakhir</span>
+                      </span>
+                    </button>
+                    <button type="button" class="gol-option" role="option" aria-selected="false" data-action="pick-permohonan" data-val="Pencabutan Pengadilan" data-label="Pasca Pencabutan SIM">
+                      <span class="gol-opt-main">
+                        <span class="gol-opt-name">Pasca Pencabutan SIM</span>
+                        <span class="gol-opt-sub">· Putusan Pengadilan</span>
+                      </span>
+                    </button>
+                  </div>
+                  <select id="regPermohonan" class="sr-only-select" required tabindex="-1" aria-hidden="true">
+                    <option value="SIM Baru">SIM Baru (Uji ke-1)</option>
+                    <option value="Peningkatan Golongan">Peningkatan Golongan</option>
+                    <option value="Ujian Ulang ke-1">Ujian Ulang ke-1 (14 Hari Kerja)</option>
+                    <option value="Ujian Ulang ke-2">Ujian Ulang ke-2 (Kesempatan Terakhir)</option>
+                    <option value="Pencabutan Pengadilan">Pasca Pencabutan SIM</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="regHp">No. WhatsApp Pemohon (Opsional — untuk kirim link hasil)</label>
+              <input type="tel" id="regHp" placeholder="08xxxxxxxxxx" />
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block">Daftarkan Peserta Uji Praktik</button>
+            <div class="privacy-note">
+              🔒 Data pendaftaran digunakan khusus untuk layanan Uji Praktik SIM Satpas Polresta Banyuwangi. Nomor WhatsApp bersifat opsional dan tidak ditampilkan ke publik.
+            </div>
+          </form>
+
+          <div id="regSuccessBox" style="display:none; margin-top:14px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Panduan Materi &amp; Pencerahan Uji Praktik</span>
+            <span class="badge badge-r2" id="guideBadge">R2</span>
+          </div>
+          <p class="card-sub">Satpas Polresta Banyuwangi - Pokja Praktik SIM • Sesuai Kep/105/VIII/2023.</p>
+
+          <div class="alert alert-info">
+            <strong>Hak Pemohon Sebelum Ujian:</strong><br/>
+            1. Mendapatkan pencerahan tata cara, sistem penilaian, &amp; contoh ujian praktik.<br/>
+            2. Kesempatan <strong>uji coba lapangan paling banyak 2 (dua) kali</strong> sebelum ujian dinilai.<br/>
+            3. Dinyatakan <strong>LULUS</strong> jika tidak melakukan kesalahan pada setiap materi uji.
+          </div>
+
+          <div id="guideMateriContent"></div>
+
+          <div style="margin-top:12px;">
+            <strong style="font-size:0.86rem; color:var(--navy);">Daftar Pengecekan Persiapan Mengemudi (Pencerahan):</strong>
+            <ul class="guide-list" id="guidePencerahanList" style="margin-top:6px;"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: CEK HASIL PESERTA ==================== -->
+    <section class="tab-panel" id="tab-cek-hasil">
+      <div class="card">
+        <div class="card-title">Cek Hasil Uji Praktik SIM (Mandiri Pemohon)</div>
+        <p class="card-sub">Masukkan Nomor Ujian Anda atau scan QR Code pada lembar A5 untuk melihat status kelulusan, rincian evaluasi kesalahan, dan jadwal ujian ulang.</p>
+
+        <form id="formCekHasil" class="input-row" style="max-width:540px;">
+          <input type="text" id="cekNoInput" placeholder="Masukkan No. Ujian (mis. UP-2026-001)" maxlength="30" required />
+          <button type="submit" class="btn btn-primary">Cek Hasil</button>
+        </form>
+      </div>
+
+      <div id="cekHasilOutput"></div>
+    </section>
+
+    <!-- ==================== TAB 3: PENILAIAN PENGUJI ==================== -->
+    <section class="tab-panel" id="tab-penguji">
+      <!-- Gate PIN Penguji -->
+      <div class="card" id="pengujiLoginCard" style="max-width:460px; margin:20px auto;">
+        <div class="card-title" id="pengujiLoginTitle">🔒 Akses Khusus Penilaian Penguji</div>
+        <p class="card-sub" id="pengujiLoginSub">Masukkan PIN Petugas Penguji untuk membuka lembar penilaian dan approval hasil uji praktik.</p>
+        <form id="formPinPenguji">
+          <div class="form-group">
+            <label for="pinInput">PIN Petugas</label>
+            <input type="password" id="pinInput" placeholder="Masukkan PIN Petugas" inputmode="numeric" autocomplete="off" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Masuk Penilaian Penguji</button>
+        </form>
+      </div>
+
+      <!-- Workspace Penguji -->
+      <div id="pengujiWorkspace" style="display:none;">
+        <div class="card">
+          <div class="card-title">
+            <span id="antreanTitle">Cari Peserta &amp; Daftar Antrean Uji Praktik</span>
+            <div class="btn-group" id="pengujiHeaderActions">
+              <div class="filter-pills" id="kategoriFilterPills">
+                <button type="button" class="filter-pill active" data-kat="ALL">Semua</button>
+                <button type="button" class="filter-pill" data-kat="R2">🏍️ R2</button>
+                <button type="button" class="filter-pill" data-kat="R4">🚗 R4</button>
+              </div>
+              <button class="btn btn-outline btn-sm" id="btnRefreshSync">🔄 Sinkron Data</button>
+              <button class="btn btn-outline btn-sm" id="btnLockPenguji">🔒 Kunci</button>
+            </div>
+          </div>
+
+          <div class="input-row" style="margin:10px 0 12px; max-width:560px;">
+            <input type="text" id="pengujiCariNo" placeholder="Ketik No. Ujian atau Nama Peserta..." />
+            <button class="btn btn-primary" id="btnCariPeserta">Pilih Peserta</button>
+          </div>
+
+          <div class="status-filter-chips" id="antreanStatusChips" role="tablist" aria-label="Filter Status Antrean">
+            <button type="button" class="status-chip active" data-st="ALL">Semua <span class="chip-cnt" id="chipCntAll">0</span></button>
+            <button type="button" class="status-chip" data-st="MENUNGGU">Menunggu <span class="chip-cnt" id="chipCntWait">0</span></button>
+            <button type="button" class="status-chip" data-st="ASSESSED">Sudah Dinilai <span class="chip-cnt" id="chipCntDone">0</span></button>
+          </div>
+
+          <div class="table-wrap queue-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>No. Ujian</th>
+                  <th>Nama Pemohon</th>
+                  <th>Gol. SIM</th>
+                  <th>Tahap</th>
+                  <th>Status</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="tabelAntreanBody"></tbody>
+            </table>
+          </div>
+          <div class="examiner-card-list" id="antreanCardList"></div>
+        </div>
+
+        <!-- Form Penilaian Aktif -->
+        <div class="card" id="formPenilaianCard" style="display:none;">
+          <div class="card-title">
+            <span>📋 Lembar Penilaian Uji Praktik (Digital)</span>
+            <span id="nilaiPesertaBadge" class="badge badge-r2"></span>
+          </div>
+
+          <div class="alert alert-info" id="nilaiPesertaHeader"></div>
+
+          <div class="form-group" style="display:flex; align-items:center; gap:10px; background:#f8fafc; padding:10px 12px; border-radius:10px; border:1px solid #e2e8f0;">
+            <input type="checkbox" id="chkRuasJalan" style="width:20px; height:20px; accent-color:var(--navy);" />
+            <label for="chkRuasJalan" style="margin:0; cursor:pointer;">Sertakan Penilaian <strong>Uji Praktik pada Ruas Jalan Tertentu</strong> (11 Indikator — Huruf K Kep/105/VIII/2023)</label>
+          </div>
+
+          <div class="form-group" style="display:flex; align-items:center; gap:10px; background:#fff7ed; padding:10px 12px; border-radius:10px; border:1px solid #fed7aa;">
+            <input type="checkbox" id="chkTidakHadir" style="width:20px; height:20px; accent-color:#b45309;" />
+            <label for="chkTidakHadir" style="margin:0; cursor:pointer; color:#9a3412;">Tandai Peserta <strong>TIDAK HADIR</strong> / Mengundurkan Diri dari Lapangan Uji</label>
+          </div>
+
+          <p class="card-sub" style="margin-top:8px;">
+            <strong>Cara Menilai:</strong> Centang kesalahan yang dilakukan peserta selama uji praktik. Jika peserta <strong>tidak melakukan kesalahan apa pun</strong>, biarkan semua tidak tercentang (otomatis <strong>LULUS</strong>).
+          </p>
+
+          <div id="rubrikContainer"></div>
+
+          <div class="form-group">
+            <label for="nilaiCatatan">Catatan Opsional Penguji (masukan teknis / keterangan lapangan)</label>
+            <textarea id="nilaiCatatan" rows="3" placeholder="Opsional: mis. peserta menyenggol patok ke-3 saat tikungan S, disarankan latihan kontrol gas..."></textarea>
+          </div>
+
+          <!-- Live Status Otomatis -->
+          <div id="liveStatusBox" class="live-status-box lulus">
+            <div>
+              <div style="font-size:0.78rem; font-weight:800; text-transform:uppercase;">Hasil Penilaian Otomatis (Pasal 19 ayat 2 Perpol 5/2021)</div>
+              <div id="liveStatusText" style="font-size:1.35rem; font-weight:900;">LULUS — 0 Kesalahan</div>
+            </div>
+            <div id="liveStatusDetail" style="font-size:0.84rem; font-weight:700;"></div>
+          </div>
+
+          <!-- Approval & Pengesahan Penguji -->
+          <div class="card" id="approvalSectionCard" style="background:#f8fafc; box-shadow:none; margin-top:14px;">
+            <div class="card-title" style="font-size:0.95rem;" id="approvalBlockTitle">✍️ Approval &amp; Pengesahan Penguji Praktik</div>
+            <div class="grid-2" style="margin-top:10px;">
+              <div>
+                <div class="form-group">
+                  <label for="penguji1Nama">Nama &amp; Pangkat Penguji *</label>
+                  <input type="text" id="penguji1Nama" placeholder="AIPTU BAKHRUL ILMI, S.H." required />
+                </div>
+                <div class="form-group">
+                  <label for="penguji1Nrp">NRP Penguji (Opsional)</label>
+                  <input type="text" id="penguji1Nrp" placeholder="NRP" />
+                </div>
+              </div>
+
+              <div>
+                <label>Tanda Tangan Digital Penguji (Opsional)</label>
+                <div class="sig-wrap">
+                  <canvas id="sigCanvas1" class="sig-canvas" width="360" height="110"></canvas>
+                  <button type="button" class="btn btn-outline btn-sm" id="btnClearSig1" style="margin-top:6px;">Hapus TTD</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="btn-group form-nilai-actions" style="margin-top:12px;">
+            <button type="button" class="btn btn-success" id="btnApproveSimpan">✅ Approve &amp; Simpan Hasil</button>
+            <button type="button" class="btn btn-outline" id="btnBatalNilai">Tutup Form</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: HASIL UJIAN PRAKTIK ==================== -->
+    <section class="tab-panel" id="tab-monitor">
+      <div class="card" id="monitorLockedCard" style="max-width:460px; margin:20px auto; text-align:center;">
+        <div class="card-title" style="justify-content:center;">🔒 Akses Petugas Diperlukan</div>
+        <p class="card-sub">Silakan login dengan PIN Petugas untuk menampilkan layar Hasil Ujian Praktik.</p>
+        <button type="button" class="btn btn-primary" data-action="open-login-popup">🔓 Masuk PIN Petugas</button>
+      </div>
+      <div class="tv-board" id="monitorContent" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+          <div>
+            <h2 style="color:#facc15; font-size:1.35rem; letter-spacing:0.5px;">📋 HASIL UJIAN PRAKTIK SIM</h2>
+            <small style="color:#94a3b8;">Satpas Polresta Banyuwangi - Pokja Praktik SIM • Pengumuman Langsung &amp; Transparan</small>
+          </div>
+          <div class="btn-group">
+            <span class="pill" id="tvClock">--:--:--</span>
+            <button class="btn btn-gold btn-sm" id="btnFullscreenTv">⛶ Layar Penuh</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>No. Ujian</th>
+                <th>Nama Pemohon</th>
+                <th>Golongan</th>
+                <th>Status Hasil</th>
+                <th>Waktu Approve</th>
+                <th>Keterangan</th>
+              </tr>
+            </thead>
+            <tbody id="tvTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: REKAP & PENGATURAN ==================== -->
+    <section class="tab-panel" id="tab-rekap">
+      <div class="card" id="rekapLockedCard" style="max-width:460px; margin:20px auto; text-align:center;">
+        <div class="card-title" style="justify-content:center;">🔒 Akses Khusus Petugas / Admin Satpas</div>
+        <p class="card-sub">Menu Rekapitulasi dilindungi PIN Petugas.</p>
+        <button type="button" class="btn btn-primary" data-action="open-login-popup">🔓 Masuk PIN Petugas</button>
+      </div>
+      <div id="rekapContent" style="display:none;">
+      <div class="grid-4" style="margin-bottom:16px;">
+        <div class="stat-card">
+          <div class="stat-label">Total Peserta</div>
+          <div class="stat-value" id="statTotal">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Lulus</div>
+          <div class="stat-value" id="statLulus" style="color:var(--green);">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Tidak Lulus</div>
+          <div class="stat-value" id="statTidak" style="color:var(--red);">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Menunggu Uji</div>
+          <div class="stat-value" id="statMenunggu" style="color:var(--amber);">0</div>
+        </div>
+      </div>
+
+      <!-- Cetak Massal A5 (Banyak Peserta Sekaligus) -->
+      <div class="card" id="cardBatchPrint">
+        <div class="card-title">
+          <span>🖨️ Cetak Massal A5 (Banyak Peserta Sekaligus)</span>
+          <span class="badge badge-r2" id="batchCountBadge">0 lembar A5</span>
+        </div>
+        <p class="card-sub">Untuk mencetak banyak pemohon sekaligus (1 peserta = 1 halaman A5 penuh dalam 1 kali klik Print), pilih filter di bawah ini:</p>
+        <div class="grid-4" style="margin-bottom:12px;">
+          <div class="form-group" style="margin:0;">
+            <label for="batchTanggal">Tanggal Ujian</label>
+            <select id="batchTanggal">
+              <option value="TODAY">Hari Ini</option>
+              <option value="ALL">Semua Tanggal</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label for="batchKategori">Kategori</label>
+            <select id="batchKategori">
+              <option value="ALL">Semua (R2 &amp; R4)</option>
+              <option value="R2">Roda 2 (R2)</option>
+              <option value="R4">Roda 4 (R4)</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label for="batchStatus">Status Kelulusan</label>
+            <select id="batchStatus">
+              <option value="ASSESSED">Semua Sudah Dinilai</option>
+              <option value="LULUS">LULUS saja</option>
+              <option value="TIDAK LULUS">TIDAK LULUS saja</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin:0; display:flex; align-items:flex-end;">
+            <button type="button" class="btn btn-primary btn-block" id="btnCetakMassalA5">🖨️ Cetak Massal A5</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Akses Cepat Versi PWA & Poster QR -->
+      <div class="card" id="cardQuickLinks">
+        <div class="card-title">🔗 Tautan Cepat Aplikasi &amp; QR Code</div>
+        <p class="card-sub">Buka tampilan QR Code untuk meja pendaftaran pemohon, atau buka versi PWA khusus Penguji R2 dan Penguji R4.</p>
+        <div class="btn-group">
+          <a class="btn btn-gold btn-sm" href="../qr-pemohon.html" style="text-decoration:none;">📱 Tampilan QR Code Pemohon</a>
+          <a class="btn btn-primary btn-sm" href="../r2/" style="text-decoration:none;">🏍️ SIMPRO R2 (Aiptu Bakhrul Ilmi, S.H.)</a>
+          <a class="btn btn-primary btn-sm" href="../r4/" style="text-decoration:none; background:#4c1d95;">🚗 SIMPRO R4 (Aipda Sri Hadi Utomo, S.H.)</a>
+          <a class="btn btn-success btn-sm" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=83680773" target="_blank" rel="noopener" style="text-decoration:none;">📊 Sheet Cetak A5 R2</a>
+          <a class="btn btn-success btn-sm" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=385669909" target="_blank" rel="noopener" style="text-decoration:none; background:#0f766e;">📊 Sheet Cetak A5 R4</a>
+          <a class="btn btn-outline btn-sm" href="https://docs.google.com/document/d/1Z2gE8kJPncgCuZtPwe7KNY4X4t-9XCVdNJA4fpcidlo/edit" target="_blank" rel="noopener" style="text-decoration:none;">📄 Template Docs R2</a>
+          <a class="btn btn-outline btn-sm" href="https://docs.google.com/document/d/1wRRqRul8DYzcKXNDQSfDoKb_gmi_zmvAgKP2d5LeHGk/edit" target="_blank" rel="noopener" style="text-decoration:none;">📄 Template Docs R4</a>
+          <a class="btn btn-outline btn-sm" href="https://drive.google.com/drive/folders/18HEgZi1EHv2IJSELIJINFzUPIdimqsZ7" target="_blank" rel="noopener" style="text-decoration:none;">📁 Folder Drive SIMPRO</a>
+        </div>
+      </div>
+
+      <div class="grid-2" id="rekapGrid2">
+        <div class="card">
+          <div class="card-title">📊 Analisis Kesalahan Terbanyak</div>
+          <p class="card-sub">Membantu Satpas mengevaluasi titik lintasan yang paling sering gagal dilalui pemohon.</p>
+          <div id="topMistakesList"></div>
+        </div>
+
+        <div class="card" id="cardSettings">
+          <div class="card-title">⚙️ Pengaturan Satpas, Template Cetak A5 &amp; Google Sheets</div>
+          <p class="card-sub">Ubah langsung teks Kop, Judul, dan Keterangan hasil cetak A5 di sini, atau edit dokumen master A5 di Google Drive.</p>
+
+          <form id="formSettings">
+            <div class="form-group">
+              <label for="setKop1">Kop Cetak A5 Baris 1</label>
+              <input type="text" id="setKop1" placeholder="KEPOLISIAN NEGARA REPUBLIK INDONESIA" />
+            </div>
+            <div class="form-group">
+              <label for="setNamaSatpas">Nama Instansi / Kop Baris 2</label>
+              <input type="text" id="setNamaSatpas" placeholder="Satpas Polresta Banyuwangi - Pokja Praktik SIM" />
+            </div>
+            <div class="form-group">
+              <label for="setAlamatSatpas">Sub-Kop / Alamat Satpas (Cetak A5)</label>
+              <input type="text" id="setAlamatSatpas" placeholder="Jl. Brawijaya No. 21 Banyuwangi • Pelayanan Uji Praktik SIM" />
+            </div>
+            <div class="form-group">
+              <label for="setJudulA5">Judul Lembar Cetak A5</label>
+              <input type="text" id="setJudulA5" placeholder="LEMBAR HASIL PENILAIAN UJIAN PRAKTIK SIM" />
+            </div>
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="setPengujiR2Default">Nama Penguji R2 Default</label>
+                <input type="text" id="setPengujiR2Default" placeholder="AIPTU BAKHRUL ILMI, S.H." />
+              </div>
+              <div class="form-group">
+                <label for="setPengujiR4Default">Nama Penguji R4 Default</label>
+                <input type="text" id="setPengujiR4Default" placeholder="AIPDA SRI HADI UTOMO, S.H." />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="setPin">Ganti PIN Petugas (Opsional)</label>
+                <input type="password" id="setPin" placeholder="Kosongkan jika tidak ganti PIN" inputmode="numeric" autocomplete="new-password" />
+              </div>
+              <div class="form-group">
+                <label for="setGasUrl">URL Web App Google Sheets</label>
+                <input type="url" id="setGasUrl" placeholder="https://script.google.com/macros/s/...../exec" />
+              </div>
+            </div>
+            <div class="btn-group">
+              <button type="submit" class="btn btn-primary">Simpan Pengaturan</button>
+              <button type="button" class="btn btn-outline" id="btnTestGas">Uji Koneksi Sheets</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span id="rekapTableTitle">🗂️ Data Lengkap &amp; Ekspor</span>
+          <div class="btn-group">
+            <button class="btn btn-success btn-sm" id="btnExportCsv">⬇️ Export CSV (Excel / Sheets)</button>
+            <button class="btn btn-danger btn-sm" id="btnResetData">🗑️ Kosongkan Cache Lokal</button>
+          </div>
+        </div>
+        <div class="table-wrap queue-table-wrap" style="margin-top:10px;">
+          <table>
+            <thead>
+              <tr>
+                <th>No. Ujian</th>
+                <th>Nama</th>
+                <th>Golongan</th>
+                <th>Status</th>
+                <th>Jml Salah</th>
+                <th>Penguji</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="tabelRekapBody"></tbody>
+          </table>
+        </div>
+        <div class="examiner-card-list" id="rekapCardList" style="margin-top:10px;"></div>
+      </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- POP-UP PEMOHON (TAMPIL SAAT SCAN QR PEMOHON ?mode=pemohon) -->
+  <div class="popup-backdrop no-print" id="pemohonPopup" role="dialog" aria-modal="true" aria-label="Menu Pemohon Uji Praktik SIM">
+    <div class="popup-card">
+      <div class="popup-head">
+        <img src="../icon.svg" alt="Logo SIMPRO Satpas Polresta Banyuwangi" />
+        <h2>SIMPRO</h2>
+        <div style="font-size:0.82rem; font-weight:700; color:#facc15; margin-bottom:2px;">Sistem Penilaian Praktik SIM Online</div>
+        <small>Satpas Polresta Banyuwangi - Pokja Praktik SIM</small>
+      </div>
+      <div class="popup-body">
+        <p style="font-size:0.86rem; color:var(--muted); text-align:center; margin-bottom:14px;">
+          Silakan pilih layanan untuk pemohon SIM yang akan mengikuti atau mengecek hasil ujian praktik:
+        </p>
+        <button type="button" class="choice-btn" id="btnPopupDaftar">
+          <span class="choice-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 20h9"></path>
+              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+            </svg>
+          </span>
+          <div>
+            <strong>Daftar Pemohon</strong>
+            <span>Input No. Ujian, Nama, &amp; Golongan SIM (R2 / R4) sebelum mengikuti ujian praktik</span>
+          </div>
+        </button>
+        <button type="button" class="choice-btn" id="btnPopupCekHasil">
+          <span class="choice-icon" style="background:#15803d; color:#fff;" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+          </span>
+          <div>
+            <strong>Cek Hasil Peserta</strong>
+            <span>Lihat status LULUS / TIDAK LULUS, rincian evaluasi, &amp; jadwal ujian ulang</span>
+          </div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- POP-UP PENGUJI (TAMPIL PADA VERSI PENGUJI R2 / R4 / ?mode=penguji) -->
+  <div class="popup-backdrop no-print" id="pengujiPopup" role="dialog" aria-modal="true" aria-label="Akses Penilaian Penguji">
+    <div class="popup-card">
+      <div class="popup-head">
+        <img id="pengujiPopupLogo" src="../icon.svg" alt="Logo SIMPRO Penguji" />
+        <h2 id="pengujiPopupTitle">SIMPRO • Penilaian Penguji</h2>
+        <small>Satpas Polresta Banyuwangi - Pokja Praktik SIM</small>
+        <div><span class="examiner-pill" id="pengujiPopupBadge" style="display:none;"></span></div>
+      </div>
+      <div class="popup-body">
+        <form id="formPopupPinPenguji">
+          <div class="form-group">
+            <label for="popupPinInput">Masukkan PIN Petugas Penguji</label>
+            <input type="password" id="popupPinInput" placeholder="Masukkan PIN Petugas" inputmode="numeric" autocomplete="off" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">👮 Buka Penilaian Penguji</button>
+        </form>
+        <div style="text-align:center; margin-top:10px;">
+          <button type="button" class="btn btn-outline btn-sm" id="btnClosePengujiPopup">Lihat Hasil Ujian Praktik</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- POP-UP PENILAIAN TERKUNCI & SUDAH DINILAI (SIMPRO R2 & R4) -->
+  <div class="popup-backdrop no-print" id="lockedResultPopup" role="dialog" aria-modal="true" aria-label="Status Penilaian Terkunci">
+    <div class="popup-card locked-popup-card">
+      <div class="popup-head locked-popup-head">
+        <div class="locked-popup-icon" aria-hidden="true">🔒</div>
+        <h2 id="lockedPopupTitle">Sudah Terkunci &amp; Sudah Dinilai</h2>
+        <small id="lockedPopupSub">Penilaian berhasil di-approve, disimpan, dan terkunci</small>
+      </div>
+      <div class="popup-body locked-popup-body">
+        <div id="lockedPopupStatusBadge" class="locked-status-pill"></div>
+        <div class="locked-summary-box" id="lockedPopupSummary"></div>
+        <p class="locked-note-text" id="lockedPopupNote">
+          Data penilaian ini sudah terkunci pada SIMPRO R2 dan tidak dapat diubah kembali dari perangkat penguji.
+        </p>
+        <button type="button" class="btn btn-primary btn-block" id="btnCloseLockedPopup">OK, Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLOATING LIVE STATUS BAR SAAT MENILAI (SIMPRO R2 & R4) -->
+  <div class="floating-live-bar no-print" id="floatingLiveBar" aria-live="polite">
+    <div class="floating-live-inner">
+      <div class="floating-live-info">
+        <span class="floating-live-pill lulus" id="floatingLiveStatus">✅ LULUS • 0 Salah</span>
+        <small class="floating-live-sub" id="floatingLiveSub">-</small>
+      </div>
+      <button type="button" class="btn btn-gold btn-sm floating-jump-btn" id="btnJumpApproval">Ke Approval ↓</button>
+    </div>
+  </div>
+
+  <div class="toast no-print" id="toast"></div>
+
+  <script>window.APP_PRESET = {"mode":"penguji-r2","kategori":"R2","assetBase":"../","swUrl":"./sw.js?v=28"};</script>
+  <script src="../qr.js?v=28"></script>
+  <script src="../rubrik.js?v=28"></script>
+  <script src="../app.js?v=28"></script>
+</body>
+</html>
