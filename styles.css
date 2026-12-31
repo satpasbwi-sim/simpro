@@ -168,6 +168,50 @@ body {
   font-weight: 800;
 }
 
+/* Tata letak navigasi 2-tab yang proporsional (Mode Pemohon & SIMPRO R2/R4) pada HP portrait & landscape */
+body.mode-pemohon .nav-tabs,
+body.mode-examiner .nav-tabs {
+  max-width: 560px;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+body.mode-pemohon .nav-btn,
+body.mode-examiner .nav-btn {
+  flex: 1 1 0;
+  justify-content: center;
+  text-align: center;
+  padding: 10px 14px;
+  font-size: 0.85rem;
+  border: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+body.mode-pemohon .nav-btn.active,
+body.mode-examiner .nav-btn.active {
+  background: var(--navy);
+  border-color: var(--navy);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(11, 37, 69, 0.16);
+}
+
+@media screen and (max-width: 560px) {
+  body.mode-pemohon .nav-tabs,
+  body.mode-examiner .nav-tabs {
+    max-width: 100%;
+    gap: 6px;
+    padding: 7px 10px;
+  }
+
+  body.mode-pemohon .nav-btn,
+  body.mode-examiner .nav-btn {
+    padding: 9px 8px;
+    font-size: 0.78rem;
+    gap: 5px;
+  }
+}
+
 /* Main container */
 .container {
   max-width: 1120px;

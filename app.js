@@ -282,8 +282,8 @@ function updateOfficerGatesUI() {
   show('rekapLockedCard', !pengujiUnlocked);
   show('rekapContent', pengujiUnlocked);
 
-  // Tombol kunci ringkas di header (khususnya berguna di SIMPRO R2 & R4)
-  const showTopLock = pengujiUnlocked && activeMode !== 'pemohon';
+  // Tombol kunci hanya tampil di mode admin/default (disembunyikan di Mode Pemohon serta SIMPRO R2 & R4)
+  const showTopLock = pengujiUnlocked && activeMode !== 'pemohon' && activeMode !== 'penguji-r2' && activeMode !== 'penguji-r4';
   show('btnTopLock', showTopLock, 'inline-flex');
 }
 
@@ -609,6 +609,7 @@ function applyModeAndPopups() {
 
   // Mode Pemohon (Hasil scan QR Pemohon)
   if (activeMode === 'pemohon') {
+    document.body.classList.add('mode-pemohon');
     document.querySelectorAll('.officer-only').forEach((el) => {
       el.style.display = 'none';
     });
@@ -641,9 +642,15 @@ function applyModeAndPopups() {
       : '';
 
     if (isR2 || isR4) {
-      ['pengujiHeaderActions', 'syncStatusPill', 'btnTopQrPemohon', 'btnClosePengujiPopup', 'cardBatchPrint', 'cardQuickLinks', 'cardSettings'].forEach((id) => {
+      document.body.classList.add('mode-examiner');
+      ['pengujiHeaderActions', 'syncStatusPill', 'btnTopQrPemohon', 'btnTopLock', 'btnClosePengujiPopup', 'cardBatchPrint', 'cardQuickLinks', 'cardSettings'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
+      });
+      // Hapus tab Daftar Pemohon, Cek Hasil Peserta, dan Hasil Ujian Praktik pada SIMPRO R2 & R4
+      ['pemohon', 'cek-hasil', 'monitor'].forEach((tabKey) => {
+        const btn = document.querySelector(`.nav-btn[data-tab="${tabKey}"]`);
+        if (btn) btn.style.display = 'none';
       });
       const rekapGrid = document.getElementById('rekapGrid2');
       if (rekapGrid) rekapGrid.style.gridTemplateColumns = '1fr';
@@ -742,6 +749,31 @@ function closeGolonganMenu() {
   const btn = document.getElementById('regGolonganBtn');
   if (wrap) wrap.classList.remove('open');
   if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function closePermohonanMenu() {
+  const wrap = document.getElementById('permohonanPickerWrap');
+  const btn = document.getElementById('regPermohonanBtn');
+  if (wrap) wrap.classList.remove('open');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function syncPermohonanPickerUI(val) {
+  const targetVal = val || 'SIM Baru';
+  const sel = document.getElementById('regPermohonan');
+  if (sel) sel.value = targetVal;
+  const menu = document.getElementById('regPermohonanMenu');
+  let activeLabel = targetVal;
+  if (menu) {
+    menu.querySelectorAll('.gol-option').forEach((opt) => {
+      const isSel = opt.dataset.val === targetVal;
+      opt.classList.toggle('selected', isSel);
+      opt.setAttribute('aria-selected', isSel ? 'true' : 'false');
+      if (isSel && opt.dataset.label) activeLabel = opt.dataset.label;
+    });
+  }
+  const lbl = document.getElementById('regPermohonanLabel');
+  if (lbl) lbl.textContent = activeLabel;
 }
 
 function syncGolonganPickerUI(kode) {
@@ -890,6 +922,7 @@ async function handleDaftarSubmit(e) {
   if (activeMode !== 'pemohon') {
     document.getElementById('regNoUjian').value = generateAutoNoUjian();
   }
+  syncPermohonanPickerUI('SIM Baru');
   updateGuidePreview();
   showToast(`Peserta ${noUjian} berhasil didaftarkan!`);
 }
@@ -1116,6 +1149,7 @@ function bukaFormNilai(noUjian) {
     showToast('Peserta tidak ditemukan.');
     return;
   }
+  switchTab('penguji');
   activeRecordNo = rec.noUjian;
   const info = getGolonganInfo(rec.golongan);
   const defExaminer = getDefaultExaminerForCategory(rec.kategori);
@@ -1651,7 +1685,9 @@ function renderRekap() {
               <td style="font-size:0.8rem;">${escapeHtml(r.penguji1Nama || '-')}</td>
               <td>
                 <div class="btn-group">
-                  <button type="button" class="btn btn-outline btn-sm" data-action="cek-hasil" data-no="${escapeHtml(r.noUjian)}">👁️ Detail</button>
+                  ${(activeMode === 'penguji-r2' || activeMode === 'penguji-r4')
+                    ? `<button type="button" class="btn btn-outline btn-sm" data-action="nilai" data-no="${escapeHtml(r.noUjian)}">📝 Nilai</button>`
+                    : `<button type="button" class="btn btn-outline btn-sm" data-action="cek-hasil" data-no="${escapeHtml(r.noUjian)}">👁️ Detail</button>`}
                   ${canPrint ? `<button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-no="${escapeHtml(r.noUjian)}">🖨️ A5</button>` : ''}
                 </div>
               </td>
@@ -1717,9 +1753,12 @@ function renderAll() {
 
 // -------------------- DELEGATED CLICK HANDLER (ZERO INLINE ONCLICK / ANTI-XSS) --------------------
 document.addEventListener('click', (e) => {
-  // Tutup custom dropdown Golongan SIM jika klik di luar
+  // Tutup custom dropdown jika klik di luar
   if (!e.target.closest('#golPickerWrap')) {
     closeGolonganMenu();
+  }
+  if (!e.target.closest('#permohonanPickerWrap')) {
+    closePermohonanMenu();
   }
 
   const btn = e.target.closest('[data-action]');
@@ -1733,6 +1772,10 @@ document.addEventListener('click', (e) => {
     if (sel) sel.value = kode;
     updateGuidePreview();
     closeGolonganMenu();
+  } else if (action === 'pick-permohonan') {
+    const val = btn.dataset.val || 'SIM Baru';
+    syncPermohonanPickerUI(val);
+    closePermohonanMenu();
   } else if (action === 'cek-hasil') {
     openCekHasil(no);
   } else if (action === 'nilai') {
@@ -1809,6 +1852,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Pemohon events
   document.getElementById('regGolongan')?.addEventListener('change', updateGuidePreview);
   document.getElementById('regGolonganBtn')?.addEventListener('click', () => {
+    closePermohonanMenu();
     const wrap = document.getElementById('golPickerWrap');
     const btn = document.getElementById('regGolonganBtn');
     if (!wrap) return;
@@ -1816,8 +1860,20 @@ document.addEventListener('DOMContentLoaded', () => {
     wrap.classList.toggle('open', willOpen);
     if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
   });
+  document.getElementById('regPermohonanBtn')?.addEventListener('click', () => {
+    closeGolonganMenu();
+    const wrap = document.getElementById('permohonanPickerWrap');
+    const btn = document.getElementById('regPermohonanBtn');
+    if (!wrap) return;
+    const willOpen = !wrap.classList.contains('open');
+    wrap.classList.toggle('open', willOpen);
+    if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeGolonganMenu();
+    if (e.key === 'Escape') {
+      closeGolonganMenu();
+      closePermohonanMenu();
+    }
   });
   document.getElementById('btnAutoNo')?.addEventListener('click', () => {
     document.getElementById('regNoUjian').value = generateAutoNoUjian();
@@ -2005,7 +2061,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    navigator.serviceWorker.register('./sw.js?v=20').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=21').catch(() => {});
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {
