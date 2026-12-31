@@ -2690,7 +2690,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swRefreshing = true;
       window.location.reload();
     });
-    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=28';
+    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=29';
     navigator.serviceWorker.register(swUrl).catch(() => {});
   }
 

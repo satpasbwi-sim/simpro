@@ -22,7 +22,29 @@
   --shadow: 0 6px 24px rgba(11, 37, 69, 0.06), 0 1px 3px rgba(11, 37, 69, 0.04);
 }
 
-/* Identitas warna tegas & elegan per peran (SIMPRO R2 Royal Blue, SIMPRO R4 Deep Indigo) */
+/* Identitas warna tegas & elegan per peran (Pemohon Kuning Hangat, SIMPRO R2 Royal Blue, SIMPRO R4 Deep Indigo) */
+body.mode-pemohon {
+  --bg: #fef08a;
+  background-color: var(--bg);
+  background-image: linear-gradient(180deg, #fef9c3 0%, #fef08a 42%, #fde047 100%);
+  background-attachment: fixed;
+}
+
+body.mode-pemohon .nav-wrap {
+  background: rgba(254, 249, 195, 0.94);
+  border-bottom-color: #facc15;
+}
+
+body.mode-pemohon .nav-tabs {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: #eab308;
+}
+
+body.mode-pemohon .card {
+  border-color: rgba(161, 98, 7, 0.22);
+  box-shadow: 0 8px 24px rgba(113, 63, 18, 0.1), 0 1px 3px rgba(11, 37, 69, 0.06);
+}
+
 body.mode-r2 {
   --topbar-start: #08254d;
   --topbar-end: #155299;
