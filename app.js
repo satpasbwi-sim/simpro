@@ -1002,22 +1002,22 @@ function applyModeAndPopups() {
     if (isR2) {
       document.body.classList.add('mode-r2');
       setKategoriFilter('R2');
-      document.getElementById('brandLogo').src = `${assetBase}icon-r2-192.png`;
+      document.getElementById('brandLogo').src = `${assetBase}icon-r2-192.png?ikon=2`;
       document.getElementById('headerAppTitle').textContent = 'SIMPRO R2';
       document.getElementById('navBtnPenguji').innerHTML = `<svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg><span>Penilaian R2</span><span class="nav-badge" id="badgeAntrean">0</span>`;
       document.getElementById('antreanTitle').textContent = `Antrean Uji Praktik R2 • ${namaPenguji}`;
       document.getElementById('pengujiLoginTitle').textContent = 'SIMPRO R2 — Penilaian Penguji';
-      document.getElementById('pengujiPopupLogo').src = `${assetBase}icon-r2-192.png`;
+      document.getElementById('pengujiPopupLogo').src = `${assetBase}icon-r2-192.png?ikon=2`;
       document.getElementById('pengujiPopupTitle').textContent = 'SIMPRO R2 • Penilaian Penguji';
     } else if (isR4) {
       document.body.classList.add('mode-r4');
       setKategoriFilter('R4');
-      document.getElementById('brandLogo').src = `${assetBase}icon-r4-192.png`;
+      document.getElementById('brandLogo').src = `${assetBase}icon-r4-192.png?ikon=2`;
       document.getElementById('headerAppTitle').textContent = 'SIMPRO R4';
       document.getElementById('navBtnPenguji').innerHTML = `<svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg><span>Penilaian R4</span><span class="nav-badge" id="badgeAntrean">0</span>`;
       document.getElementById('antreanTitle').textContent = `Antrean Uji Praktik R4 • ${namaPenguji}`;
       document.getElementById('pengujiLoginTitle').textContent = 'SIMPRO R4 — Penilaian Penguji';
-      document.getElementById('pengujiPopupLogo').src = `${assetBase}icon-r4-192.png`;
+      document.getElementById('pengujiPopupLogo').src = `${assetBase}icon-r4-192.png?ikon=2`;
       document.getElementById('pengujiPopupTitle').textContent = 'SIMPRO R4 • Penilaian Penguji';
     }
 
@@ -3604,7 +3604,7 @@ document.addEventListener('DOMContentLoaded', () => {
       reloadTimer = setInterval(reloadWhenIdle, 5000);
       reloadWhenIdle();
     });
-    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=44';
+    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=46';
     navigator.serviceWorker.register(swUrl).catch(() => {});
   }
 

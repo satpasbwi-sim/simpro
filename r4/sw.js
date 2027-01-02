@@ -1,16 +1,16 @@
-const CACHE_NAME = 'simpro-r4-bwi-v44';
+const CACHE_NAME = 'simpro-r4-bwi-v46';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  '../styles.css?v=44',
-  '../rubrik.js?v=44',
-  '../qr.js?v=44',
-  '../a5.js?v=44',
-  '../app.js?v=44',
-  '../icon-r4-192.png',
-  '../icon-r4-512.png',
-  '../icon-r4-maskable-512.png'
+  '../styles.css?v=46',
+  '../rubrik.js?v=46',
+  '../qr.js?v=46',
+  '../a5.js?v=46',
+  '../app.js?v=46',
+  '../icon-r4-192.png?ikon=2',
+  '../icon-r4-512.png?ikon=2',
+  '../icon-r4-maskable-512.png?ikon=2'
 ];
 
 self.addEventListener('install', (event) => {
