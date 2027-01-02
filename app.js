@@ -28,25 +28,6 @@ const DEFAULT_SETTINGS = {
   pengujiR4Nrp: ''
 };
 
-const GSHEET_PRINT_URLS = {
-  R2: {
-    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=83680773',
-    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=83680773'
-  },
-  R4: {
-    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=385669909',
-    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=385669909'
-  },
-  T2_R2: {
-    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=908614975',
-    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=908614975'
-  },
-  T2_R4: {
-    sheetTabUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit#gid=708281921',
-    pdfPrintUrl: 'https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/export?format=pdf&size=A5&portrait=true&fitw=true&gridlines=false&sheetnames=false&printtitle=false&pagenumbers=false&top_margin=0.25&bottom_margin=0.25&left_margin=0.25&right_margin=0.25&gid=708281921'
-  }
-};
-
 let records = [];
 let lastLookupRecord = null;
 let historySearchCache = [];
@@ -315,9 +296,35 @@ function updateOfficerGatesUI() {
       cekInp.placeholder = 'No. Ujian atau nama';
       cekSub.textContent = 'Cari peserta dari semua tanggal untuk verifikasi atau cetak ulang lembar A5.';
     } else {
-      cekInp.placeholder = 'Masukkan No. Ujian (mis. UP-2026-001)';
+      cekInp.placeholder = 'Masukkan No. Ujian (mis. UP-2027-001)';
       cekSub.textContent = 'Masukkan Nomor Ujian Anda atau scan QR Code pada lembar A5 untuk melihat status kelulusan, rincian evaluasi kesalahan, dan jadwal ujian ulang.';
     }
+  }
+}
+
+function setLoginPopupOpen(open) {
+  const popup = document.getElementById('pengujiPopup');
+  if (popup) popup.classList.toggle('open', Boolean(open));
+  document.body.classList.toggle('has-login-popup', Boolean(open));
+  if (open) {
+    const errEl = document.getElementById('popupPinError');
+    if (errEl) {
+      errEl.textContent = '';
+      errEl.style.display = 'none';
+    }
+    setTimeout(() => document.getElementById('popupPinInput')?.focus(), 60);
+  }
+}
+
+function showPinError(targetId, msg) {
+  const el = document.getElementById(targetId);
+  if (!el) return;
+  if (msg) {
+    el.textContent = msg;
+    el.style.display = 'block';
+  } else {
+    el.textContent = '';
+    el.style.display = 'none';
   }
 }
 
@@ -340,6 +347,7 @@ async function loginWithPin(pin) {
       // Jika server langsung mengembalikan records sesi aktif (1 round-trip), pakai langsung!
       if (Array.isArray(json.records)) {
         applyServerRecords(json.records);
+        tandaiSinkron(true);
         saveLocal();
         updateSyncIndicator('online', 'Terhubung Google Sheets');
         isInitialQueueLoading = false;
@@ -395,8 +403,11 @@ async function lockPengujiSession(silent = false) {
   }
 
   renderPinNotice(null);
+  sinkronTerakhir = 0;
+  sinkronGagal = 0;
+  document.getElementById('sinkronBanner')?.remove();
   if (IS_ADMIN_APP || isExaminerOnlyMode()) {
-    document.getElementById('pengujiPopup')?.classList.add('open');
+    setLoginPopupOpen(true);
   }
   if (!silent) showToast('Sesi petugas dikunci. Masukkan PIN untuk masuk kembali.');
 }
@@ -421,7 +432,8 @@ function renderPinNotice(pinInfo) {
 function unlockPengujiUI(navigateToPenguji = false) {
   pengujiUnlocked = true;
   updateOfficerGatesUI();
-  document.getElementById('pengujiPopup')?.classList.remove('open');
+  setLoginPopupOpen(false);
+  showPinError('inlinePinError', '');
   if (navigateToPenguji) {
     switchTab(IS_ADMIN_APP ? 'pemohon' : 'penguji');
   }
@@ -492,10 +504,11 @@ function queueAssessment(rec, tahap, base) {
 function overlayPending(list) {
   const out = [...list];
   for (const x of loadOutbox()) {
+    const fieldsT2 = ['statusTahap2', 'kesalahanTahap2', 'catatanTahap2', 'pengujiTahap2Nama', 'pengujiTahap2Nrp', 'waktuApproveTahap2'];
     const fields =
       x.tahap === 2
-        ? ['statusTahap2', 'kesalahanTahap2', 'catatanTahap2', 'pengujiTahap2Nama', 'pengujiTahap2Nrp', 'waktuApproveTahap2']
-        : ['status', 'kesalahan', 'sertakanRuasJalan', 'catatan', 'penguji1Nama', 'penguji1Nrp', 'waktuApprove', 'statusTahap2'];
+        ? fieldsT2
+        : ['status', 'kesalahan', 'sertakanRuasJalan', 'catatan', 'penguji1Nama', 'penguji1Nrp', 'waktuApprove', ...(x.rec.nilaiTahap2 ? fieldsT2 : ['statusTahap2'])];
     const patch = {};
     fields.forEach((f) => { patch[f] = x.rec[f]; });
     const i = out.findIndex((r) => String(r.noUjian || '').toUpperCase() === x.no);
@@ -525,7 +538,7 @@ function applyServerRecords(serverRecords) {
 function applyAssessResponse(rec, res, tahap) {
   const keys = tahap === 2
     ? ['waktuApproveTahap2', 'batasUjianUlangTahap2', 'statusTahap2']
-    : ['waktuApprove', 'batasUjianUlang', 'kodeVerifikasi', 'status', 'statusTahap2'];
+    : ['waktuApprove', 'batasUjianUlang', 'kodeVerifikasi', 'status', 'statusTahap2', 'waktuApproveTahap2', 'batasUjianUlangTahap2'];
   keys.forEach((k) => {
     if (res[k] != null && (res[k] !== '' || k.startsWith('batas') || (k === 'statusTahap2' && tahap === 1))) rec[k] = res[k];
   });
@@ -721,31 +734,10 @@ async function syncAssessTahap2Record(rec, preparePrint = false, base = null, qu
   }
 }
 
-async function syncPreparePrint(noUjian, kategori, tahap = 1) {
-  if (!settings.gasUrl || !authToken) return null;
-  try {
-    const json = await fetchWithTimeout(settings.gasUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action: 'preparePrint',
-        token: authToken,
-        noUjian,
-        kategori,
-        tahap: tahap === 2 ? 2 : 1
-      })
-    });
-    if (json && json.ok) return json;
-  } catch (err) {
-    console.warn('Prepare print gagal:', err);
-  }
-  return null;
-}
-
-async function syncLookupRecord(noUjian) {
+async function syncLookupRecord(noUjian, tepat = false, pantau = false) {
   if (!settings.gasUrl) return null;
   try {
-    const json = await fetchWithTimeout(`${settings.gasUrl}?action=lookup&noUjian=${encodeURIComponent(noUjian)}`);
+    const json = await fetchWithTimeout(`${settings.gasUrl}?action=lookup&noUjian=${encodeURIComponent(noUjian)}${tepat ? '&tepat=1' : ''}${pantau ? '&pantau=1' : ''}`);
     if (json && json.ok) {
       if (json.settings) applyServerSettings(json.settings);
       return json.record || null;
@@ -788,6 +780,38 @@ async function syncSearchHistoryAll(query) {
   );
 }
 
+// Antrean yang tertinggal harus terlihat di semua PWA petugas, termasuk R2/R4
+let sinkronTerakhir = 0;
+let sinkronGagal = 0;
+function tandaiSinkron(berhasil, ditolak = false, manual = false) {
+  if (berhasil) {
+    sinkronTerakhir = Date.now();
+    sinkronGagal = 0;
+  } else {
+    sinkronGagal += manual ? 2 : 1;
+    updateSyncIndicator('offline');
+  }
+  const lama = document.getElementById('sinkronBanner');
+  // Satu kegagalan sesaat belum perlu diributkan
+  if (sinkronGagal < 2 || !pengujiUnlocked) {
+    lama?.remove();
+    return;
+  }
+  const bar = lama || document.createElement('div');
+  bar.id = 'sinkronBanner';
+  bar.className = 'alert alert-warn no-print';
+  bar.setAttribute('role', 'status');
+  const jam = sinkronTerakhir
+    ? ` sejak pukul ${new Date(sinkronTerakhir).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`
+    : '';
+  const isi = `
+    <strong>⚠️ Antrean belum diperbarui${jam}.</strong>
+    ${ditolak ? 'Server Google menolak permintaan.' : 'Server tidak terjangkau.'} Peserta baru mungkin belum terlihat. Bila pesan ini tidak hilang, catat nilai di lembar kertas dulu.
+    <div class="btn-group" style="margin-top:8px;"><button type="button" class="btn btn-primary btn-sm" data-action="sinkron-ulang">Coba lagi</button></div>`;
+  if (bar.innerHTML !== isi) bar.innerHTML = isi;
+  if (!lama) document.querySelector('main')?.prepend(bar);
+}
+
 async function syncPullAll(silent = false) {
   if (!settings.gasUrl) {
     updateSyncIndicator('offline');
@@ -812,13 +836,17 @@ async function syncPullAll(silent = false) {
       applyServerRecords(json.records);
       saveLocal();
       updateSyncIndicator('online', 'Terhubung Google Sheets');
+      tandaiSinkron(true);
       renderAll();
       if (!silent) showToast('Sinkronisasi Google Sheets berhasil!');
       return true;
     }
+    console.warn('Server menolak daftar peserta:', json && json.error);
+    tandaiSinkron(false, true, !silent);
+    if (!silent) showToast('Sinkronisasi gagal: server Google menolak permintaan.');
   } catch (err) {
     console.warn('Sync pull gagal:', err);
-    updateSyncIndicator('offline');
+    tandaiSinkron(false, false, !silent);
     if (!silent) showToast('Gagal menghubungi Google Sheets. Periksa koneksi internet.');
   }
   return false;
@@ -905,8 +933,15 @@ function initSignaturePad(canvasId) {
 // -------------------- NAVIGATION & MODES --------------------
 function switchTab(tabId) {
   document.querySelectorAll('.nav-btn').forEach((b) => {
-    b.classList.toggle('active', b.dataset.tab === tabId);
-    if (b.dataset.tab === tabId) b.parentElement.scrollLeft = b.offsetLeft - (b.parentElement.clientWidth - b.offsetWidth) / 2;
+    const isActive = b.dataset.tab === tabId;
+    b.classList.toggle('active', isActive);
+    if (isActive) {
+      if (typeof b.scrollIntoView === 'function') {
+        b.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      } else if (b.parentElement) {
+        b.parentElement.scrollLeft = b.offsetLeft - (b.parentElement.clientWidth - b.offsetWidth) / 2;
+      }
+    }
   });
   document.querySelectorAll('.tab-panel').forEach((p) => {
     p.classList.toggle('active', p.id === `tab-${tabId}`);
@@ -977,10 +1012,12 @@ function applyModeAndPopups() {
 
     if (isR2 || isR4) {
       document.body.classList.add('mode-examiner');
-      ['pengujiHeaderActions', 'syncStatusPill', 'btnTopQrPemohon', 'btnTopLock', 'btnClosePengujiPopup', 'cardBatchPrint', 'cardQuickLinks', 'cardSettings', 'rekapTableTitle', 'btnExportCsv', 'a5Modal'].forEach((id) => {
+      ['pengujiHeaderActions', 'syncStatusPill', 'btnTopQrPemohon', 'btnTopLock', 'btnClosePengujiPopup', 'cardBatchPrint', 'cardQuickLinks', 'cardSettings', 'btnExportCsv', 'a5Modal'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
       });
+      const rekapTitleEl = document.getElementById('rekapTableTitle');
+      if (rekapTitleEl) rekapTitleEl.textContent = 'Daftar Peserta Sesi Ini';
       const loginSub = document.getElementById('pengujiLoginSub');
       if (loginSub) {
         loginSub.textContent = 'Masukkan PIN Petugas Penguji untuk membuka lembar penilaian dan approval hasil uji praktik.';
@@ -1031,7 +1068,7 @@ function applyModeAndPopups() {
       unlockPengujiUI(true);
     } else {
       switchTab('penguji');
-      document.getElementById('pengujiPopup').classList.add('open');
+      setLoginPopupOpen(true);
     }
     return;
   }
@@ -1043,7 +1080,7 @@ function applyModeAndPopups() {
       unlockPengujiUI(!cekParam);
     } else {
       updateOfficerGatesUI();
-      document.getElementById('pengujiPopup').classList.add('open');
+      setLoginPopupOpen(true);
     }
     if (cekParam) openCekHasil(cekParam);
     return;
@@ -1282,35 +1319,41 @@ async function handleDaftarSubmit(e) {
     return;
   }
 
+  // Peserta yang mengulang cukup memakai nomor aslinya; server yang memilih nomor ulangnya
+  const noFinal = srvRes.noUjian || noUjian;
+  const nomorUlang = noFinal !== noUjian;
+  rec.noUjian = noFinal;
   if (srvRes.waktuDaftar) rec.waktuDaftar = srvRes.waktuDaftar;
   if (srvRes.peringatanUlang) rec.peringatanUlang = srvRes.peringatanUlang;
   if (srvRes.status) rec.status = srvRes.status;
   if (srvRes.statusTahap2 != null) rec.statusTahap2 = srvRes.statusTahap2;
   if (pengujiUnlocked) {
-    records = [rec, ...records.filter((r) => r.noUjian.toUpperCase() !== noUjian)];
+    records = [rec, ...records.filter((r) => r.noUjian.toUpperCase() !== noFinal)];
     saveLocal();
     renderAll();
   }
   lastLookupRecord = { ...rec, hp: '' };
 
-  const cekUrl = buildCekUrl(noUjian);
+  const cekUrl = buildCekUrl(noFinal);
   const isT2Success = isRegTahap2 || srvRes.isTahap2Queue;
   box.style.display = 'block';
   box.innerHTML = `
-    <div class="alert alert-ok" style="display:flex; gap:14px; align-items:center; justify-content:space-between; flex-wrap:wrap;">
-      <div style="flex:1; min-width:200px;">
+    <div class="reg-success-card">
+      <div class="reg-success-info">
         <strong>✅ ${isT2Success ? 'Pendaftaran Ujian Tahap II Berhasil!' : 'Pendaftaran Berhasil!'}</strong><br/>
-        No. Ujian: <strong>${escapeHtml(noUjian)}</strong> • ${escapeHtml(nama)} (${escapeHtml(info.nama)} / ${escapeHtml(info.kategori)})<br/>
+        <span class="reg-success-no">${escapeHtml(noFinal)}</span><br/>
+        <strong>${escapeHtml(nama)}</strong> • ${escapeHtml(info.nama)} (${escapeHtml(info.kategori)})<br/>
+        ${nomorUlang ? `<small>Tercatat sebagai ujian lanjutan dari nomor <strong>${escapeHtml(nomorAsal(noFinal))}</strong>. Untuk cek hasil atau mendaftar lagi, cukup ketik <strong>${escapeHtml(nomorAsal(noFinal))}</strong>.</small><br/>` : ''}
         <small>${isT2Success
-          ? `Silakan menuju lokasi <strong>Ujian Praktik Tahap II (Ruas Jalan Tertentu) ${escapeHtml(info.kategori)}</strong>. Simpan / screenshot <strong>No. Ujian</strong> Anda — setelah dinilai penguji, cek hasil di menu <strong>Cek Hasil Peserta</strong> atau scan QR di samping.`
-          : `Silakan menuju lapangan uji praktik ${escapeHtml(info.kategori)}. Simpan / screenshot <strong>No. Ujian</strong> Anda — setelah dinilai penguji, cek hasil di menu <strong>Cek Hasil Peserta</strong> atau scan QR di samping.`}</small>
-        <div class="btn-group" style="margin-top:8px;">
-          <button type="button" class="btn btn-primary btn-sm" data-action="cek-hasil" data-no="${escapeHtml(noUjian)}">Lihat Status Saya</button>
+          ? `Silakan menuju lokasi <strong>Ujian Praktik Tahap II (Ruas Jalan Tertentu) ${escapeHtml(info.kategori)}</strong>. Simpan / screenshot <strong>No. Ujian</strong> Anda untuk cek hasil atau scan QR di samping.`
+          : `Silakan menuju lapangan uji praktik ${escapeHtml(info.kategori)}. Simpan / screenshot <strong>No. Ujian</strong> Anda untuk cek hasil atau scan QR di samping.`}</small>
+        <div class="btn-group" style="margin-top:10px;">
+          <button type="button" class="btn btn-primary btn-sm" data-action="cek-hasil" data-tepat="1" data-no="${escapeHtml(noFinal)}">Lihat Status Saya</button>
         </div>
       </div>
-      <div style="text-align:center; background:#fff; padding:6px; border-radius:8px; border:1px solid #bbf7d0;">
+      <div class="reg-success-qr">
         ${generateQRSvg(cekUrl, 86)}
-        <div style="font-size:0.68rem; font-weight:700; color:#166534;">QR Cek Hasil</div>
+        <div class="reg-success-qr-label">QR Cek Hasil</div>
       </div>
     </div>
     ${srvRes.peringatanUlang ? `<div class="alert alert-warn" style="margin:10px 0 0;"><strong>Perhatian:</strong> ${escapeHtml(teksPeringatanUlang(srvRes.peringatanUlang))} Tanyakan kepada petugas sebelum menuju lapangan.</div>` : ''}
@@ -1322,18 +1365,78 @@ async function handleDaftarSubmit(e) {
   }
   syncPermohonanPickerUI('SIM Baru');
   updateGuidePreview();
-  showToast(`Peserta ${noUjian} berhasil didaftarkan!`);
+  showToast(`Peserta ${noFinal} berhasil didaftarkan!`);
 }
 
 // -------------------- TAB 2: CEK HASIL PESERTA (24/7 SERVER LOOKUP) --------------------
-function openCekHasil(noUjian) {
+function openCekHasil(noUjian, tepat = false) {
   switchTab('cek-hasil');
   const inp = document.getElementById('cekNoInput');
   if (inp) inp.value = noUjian;
-  renderCekHasil(noUjian);
+  renderCekHasil(noUjian, null, tepat);
 }
 
-async function renderCekHasil(noQuery, preselectedRec = null) {
+/** Riwayat semua ujian satu peserta; nomor asli selalu menampilkan ujian terakhirnya. */
+function riwayatUjianHtml(rec) {
+  const list = rec.riwayatUjian || [];
+  if (list.length < 2) return '';
+  const badge = (st) => `<span class="badge ${st === 'LULUS' ? 'badge-lulus' : st === 'TIDAK LULUS' ? 'badge-tidak' : st === 'TIDAK HADIR' ? 'badge-tidak-hadir' : 'badge-menunggu'}">${escapeHtml(st)}</span>`;
+  return `
+    <div class="riwayat-ujian">
+      <h4>Riwayat ujian No. ${escapeHtml(nomorAsal(rec.noUjian))} (${list.length} pendaftaran)</h4>
+      ${[...list].reverse().map((x) => `
+        <div class="riwayat-baris">
+          <div>
+            <strong>${escapeHtml(x.noUjian)}</strong> <small>${escapeHtml(formatDateID(x.waktu))}</small>
+            <div class="riwayat-status">${x.tahap2Saja ? '' : `Tahap I ${badge(x.status)}`}${x.status === 'LULUS' ? ` Tahap II ${badge(x.statusTahap2 || 'MENUNGGU')}` : ''}</div>
+          </div>
+          ${x.noUjian === rec.noUjian
+            ? '<small>Ditampilkan</small>'
+            : `<button type="button" class="btn btn-outline btn-sm" data-action="cek-hasil" data-tepat="1" data-no="${escapeHtml(x.noUjian)}">Lihat</button>`}
+        </div>`).join('')}
+    </div>`;
+}
+
+// Cek Hasil yang masih MENUNGGU diperiksa ulang tiap menit, paling lama 3 jam
+const PANTAU_JEDA_MS = 60000;
+const PANTAU_MAKS_MS = 3 * 60 * 60 * 1000;
+let pantauCek = null;
+
+function sidikHasil(rec) {
+  const t2 = getHasilTahap2(rec);
+  return [rec.noUjian, rec.status, t2.no, t2.status].join('|');
+}
+
+function aturPantauCek(rec, q, tepat) {
+  const menunggu = rec.status === 'MENUNGGU' || (rec.status === 'LULUS' && getHasilTahap2(rec).status === 'MENUNGGU');
+  if (!menunggu || isAdminOfficerMode() || isPreviousDayRecord(rec)) {
+    pantauCek = null;
+    return;
+  }
+  const no = q || rec.noUjian;
+  const mulai = pantauCek && pantauCek.no === no ? pantauCek.mulai : Date.now();
+  pantauCek = { no, tepat, mulai, terakhir: Date.now(), sidik: sidikHasil(rec) };
+}
+
+async function pantauCekHasil() {
+  const p = pantauCek;
+  if (!p || p.sibuk || document.hidden || Date.now() - p.terakhir < PANTAU_JEDA_MS) return;
+  if (!document.getElementById('tab-cek-hasil')?.classList.contains('active')) return;
+  if (Date.now() - p.mulai > PANTAU_MAKS_MS) {
+    pantauCek = null;
+    return;
+  }
+  p.sibuk = true;
+  const rec = await syncLookupRecord(p.no, p.tepat, true);
+  p.sibuk = false;
+  p.terakhir = Date.now();
+  // Pemohon bisa sudah membuka nomor lain selama menunggu server
+  if (pantauCek !== p || !rec || sidikHasil(rec) === p.sidik) return;
+  renderCekHasil(p.no, rec, p.tepat);
+  showToast('Hasil ujian diperbarui.');
+}
+
+async function renderCekHasil(noQuery, preselectedRec = null, tepat = false) {
   const q = String(noQuery || '').trim().toUpperCase();
   const out = document.getElementById('cekHasilOutput');
   if (!q && !preselectedRec) {
@@ -1344,6 +1447,8 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
   const adminMode = isAdminOfficerMode();
   let rec = preselectedRec;
   let serverGagal = false;
+  const pantauLama = pantauCek;
+  pantauCek = null;
 
   if (!rec) {
     if (!adminMode && !NO_UJIAN_REGEX.test(q)) {
@@ -1373,7 +1478,7 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
 
     // 1. Jika format cocok No. Ujian, cek lookup cepat 24/7 terlebih dahulu
     if (NO_UJIAN_REGEX.test(q)) {
-      const lookedUp = await syncLookupRecord(q);
+      const lookedUp = await syncLookupRecord(q, tepat);
       if (lookedUp === undefined) {
         rec = findRecordByNo(q);
         serverGagal = !rec;
@@ -1415,6 +1520,9 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
     return;
   }
 
+  pantauCek = pantauLama;
+  aturPantauCek(rec, q, tepat);
+  const catatanPantau = pantauCek ? ' Halaman ini memeriksa hasil setiap menit selama dibuka.' : '';
   const info = getGolonganInfo(rec.golongan);
   const isPrevDay = isPreviousDayRecord(rec);
   const t2 = getHasilTahap2(rec);
@@ -1424,22 +1532,22 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
   const t2Absent = rec.status === 'LULUS' && t2Status === 'TIDAK HADIR';
 
   let heroClass = 'menunggu';
-  let heroLabel = 'MENUNGGU PENILAIAN TAHAP I';
+  let heroLabel = 'MENUNGGU PENILAIAN TAHAP&nbsp;I';
   if (t2DoneLulus) {
     heroClass = 'lulus';
-    heroLabel = 'LULUS TAHAP I & TAHAP II';
+    heroLabel = 'LULUS TAHAP&nbsp;I &amp; TAHAP&nbsp;II';
   } else if (t2Failed) {
     heroClass = 'tidak';
-    heroLabel = 'BELUM LULUS UJIAN TAHAP II';
+    heroLabel = 'BELUM LULUS UJIAN TAHAP&nbsp;II';
   } else if (t2Absent) {
     heroClass = 'tidak-hadir';
-    heroLabel = 'TIDAK HADIR UJIAN TAHAP II';
+    heroLabel = 'TIDAK HADIR UJIAN TAHAP&nbsp;II';
   } else if (rec.status === 'LULUS') {
     heroClass = 'lulus';
-    heroLabel = 'LULUS UJIAN TAHAP I';
+    heroLabel = 'LULUS UJIAN TAHAP&nbsp;I';
   } else if (rec.status === 'TIDAK LULUS') {
     heroClass = 'tidak';
-    heroLabel = 'BELUM LULUS UJIAN TAHAP I';
+    heroLabel = 'BELUM LULUS UJIAN TAHAP&nbsp;I';
   } else if (rec.status === 'TIDAK HADIR') {
     heroClass = 'tidak-hadir';
     heroLabel = 'PESERTA TIDAK HADIR';
@@ -1457,12 +1565,12 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
     detailHtml = `
       <div class="alert ${t2DoneLulus ? 'alert-ok' : t2Failed || t2Absent ? 'alert-warn' : 'alert-info'}">
         <strong>Tahap I: LULUS.</strong> Tahap II memakai <strong>No. ${escapeHtml(t2.no)}</strong> dengan status <strong>${escapeHtml(t2.status)}</strong>.
-        <div style="margin-top:10px;"><button type="button" class="btn btn-primary btn-sm" data-action="cek-hasil" data-no="${escapeHtml(t2.no)}">Lihat hasil No. ${escapeHtml(t2.no)}</button></div>
+        <div style="margin-top:10px;"><button type="button" class="btn btn-primary btn-sm" data-action="cek-hasil" data-tepat="1" data-no="${escapeHtml(t2.no)}">Lihat hasil No. ${escapeHtml(t2.no)}</button></div>
       </div>`;
   } else if (rec.status === 'MENUNGGU') {
     detailHtml = `
       <div class="alert alert-info">
-        Peserta sudah terdaftar pada antrean uji praktik Tahap I <strong>${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</strong>. Hasil akan tampil otomatis segera setelah penguji praktik melakukan penilaian dan approval.
+        Peserta sudah terdaftar pada antrean uji praktik Tahap I <strong>${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</strong>. Hasil tampil setelah penguji selesai menilai.${catatanPantau}
       </div>`;
   } else if (rec.status === 'TIDAK HADIR') {
     detailHtml = `
@@ -1517,7 +1625,7 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
         Silakan tunjukkan kepada petugas uji praktik untuk dicetak bukti lulus ujian tahap I.
       </div>
       <div class="alert alert-info" style="margin-top:8px;">
-        <strong>Tahap Selanjutnya (Tahap II):</strong> Ujian Praktik pada <strong>Ruas Jalan Tertentu</strong> (11 Indikator Kep/105/VIII/2023 Huruf K &amp; L). Status saat ini: <strong>MENUNGGU PENILAIAN TAHAP II</strong>.
+        <strong>Tahap Selanjutnya (Tahap II):</strong> Ujian Praktik pada <strong>Ruas Jalan Tertentu</strong> (11 Indikator Kep/105/VIII/2023 Huruf K &amp; L). Status saat ini: <strong>MENUNGGU PENILAIAN TAHAP II</strong>.${catatanPantau}
       </div>`;
   } else {
     const batasUlang = rec.batasUjianUlang || hitungBatasUjianUlang(rec.waktuApprove || rec.waktuDaftar);
@@ -1548,25 +1656,26 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
   const cekUrl = buildCekUrl(rec.noUjian);
   const canAdminPrintT1 = adminMode && (rec.status === 'LULUS' || rec.status === 'TIDAK LULUS');
   const canAdminPrintT2 = adminMode && !t2.no && rec.status === 'LULUS' && (t2Status === 'LULUS' || t2Status === 'TIDAK LULUS');
-  const adminPrintBarHtml = (canAdminPrintT1 || canAdminPrintT2)
-    ? `<div class="btn-group" style="margin-top:14px;">
-         ${canAdminPrintT1 ? `<button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-tahap="1" data-no="${escapeHtml(rec.noUjian)}">🖨️ ${isPrevDay ? 'Cetak Ulang A5 Tahap I' : 'Cetak A5 Tahap I'}</button>` : ''}
-         ${canAdminPrintT2 ? `<button type="button" class="btn btn-success btn-sm" data-action="cetak-a5" data-tahap="2" data-no="${escapeHtml(rec.noUjian)}">🖨️ ${isPrevDay ? 'Cetak Ulang A5 Tahap II' : 'Cetak A5 Tahap II'}</button>` : ''}
-       </div>`
-    : '';
-
   const belumDinilai = !rec.waktuApprove && !rec.waktuApproveTahap2 && rec.status !== 'TIDAK LULUS';
   const noAttr = `data-no="${escapeHtml(rec.noUjian)}"`;
-  const adminEditBarHtml = adminMode
-    ? `<div class="btn-group" style="margin-top:10px;">
-         ${rec.waktuApprove ? `<button type="button" class="btn btn-outline btn-sm" data-action="koreksi-nilai" data-tahap="1" ${noAttr}>📝 Koreksi Tahap I</button>` : ''}
-         ${rec.status === 'LULUS' && rec.waktuApproveTahap2 ? `<button type="button" class="btn btn-outline btn-sm" data-action="koreksi-nilai" data-tahap="2" ${noAttr}>📝 Koreksi Tahap II</button>` : ''}
-         <button type="button" class="btn btn-outline btn-sm" data-action="ubah-data" ${noAttr}>✏️ Ubah Data</button>
-         ${belumDinilai ? `<button type="button" class="btn btn-outline btn-sm" data-action="batalkan-peserta" ${noAttr}>🗑️ Batalkan</button>` : ''}
-       </div>`
+  const printBtns = [
+    canAdminPrintT1 ? `<button type="button" class="btn btn-primary btn-sm" data-action="cetak-a5" data-tahap="1" ${noAttr}>🖨️ ${isPrevDay ? 'Cetak Ulang T1' : 'Cetak A5 T1'}</button>` : '',
+    canAdminPrintT2 ? `<button type="button" class="btn btn-success btn-sm" data-action="cetak-a5" data-tahap="2" ${noAttr}>🖨️ ${isPrevDay ? 'Cetak Ulang T2' : 'Cetak A5 T2'}</button>` : '',
+    canAdminPrintT1 && canAdminPrintT2 ? `<button type="button" class="btn btn-gold btn-sm" data-action="cetak-a5" data-tahap="semua" ${noAttr}>🖨️ Cetak T1 &amp; T2</button>` : ''
+  ].filter(Boolean);
+  const editBtns = adminMode
+    ? [
+        rec.waktuApprove ? `<button type="button" class="btn btn-outline btn-sm" data-action="koreksi-nilai" data-tahap="1" ${noAttr}>Koreksi T1</button>` : '',
+        rec.status === 'LULUS' && rec.waktuApproveTahap2 ? `<button type="button" class="btn btn-outline btn-sm" data-action="koreksi-nilai" data-tahap="2" ${noAttr}>Koreksi T2</button>` : '',
+        `<button type="button" class="btn btn-outline btn-sm" data-action="ubah-data" ${noAttr}>Ubah Data</button>`,
+        belumDinilai ? `<button type="button" class="btn btn-outline-danger btn-sm" data-action="batalkan-peserta" ${noAttr}>Batalkan</button>` : ''
+      ].filter(Boolean)
+    : [];
+  const adminActionBarHtml = (printBtns.length || editBtns.length)
+    ? `<div class="admin-result-actions">${printBtns.join('')}${printBtns.length && editBtns.length ? '<span class="admin-action-sep" aria-hidden="true"></span>' : ''}${editBtns.join('')}</div>`
     : '';
 
-  // 4-Step Progress Stepper: Terdaftar -> Tahap I -> Tahap II -> Selesai
+  // 4-Step Progress Stepper: Daftar -> Tahap I -> Tahap II -> Selesai / Uji Ulang
   const stepT1State =
     rec.status === 'LULUS'
       ? 'done'
@@ -1585,14 +1694,16 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
       : t2Status === 'TIDAK HADIR'
       ? 'warn'
       : 'active';
+  const perluUlang = rec.status === 'TIDAK LULUS' || t2Failed;
   const stepFinalState = t2DoneLulus
     ? 'done-lulus'
-    : (rec.status === 'TIDAK LULUS' || t2Failed)
-    ? 'done-tidak'
+    : perluUlang
+    ? 'retry'
     : (rec.status === 'TIDAK HADIR' || t2Absent)
     ? 'done-absent'
     : 'pending';
-  const stepFinalLabel = t2DoneLulus ? 'Siap SIM' : 'Selesai';
+  const stepFinalLabel = t2DoneLulus ? 'Siap SIM' : perluUlang ? 'Uji Ulang' : 'Selesai';
+  const stepFinalIcon = t2DoneLulus ? '✓' : perluUlang ? '↻' : (rec.status === 'TIDAK HADIR' || t2Absent) ? '–' : '★';
 
   const heroSvg =
     heroClass === 'lulus'
@@ -1622,7 +1733,7 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
         </div>
         <div class="step-line ${t2DoneLulus ? 'filled' : ''}"></div>
         <div class="step-item ${stepFinalState}">
-          <span class="step-dot">${t2DoneLulus ? '✓' : (rec.status === 'TIDAK LULUS' || t2Failed) ? '!' : '★'}</span>
+          <span class="step-dot">${stepFinalIcon}</span>
           <span class="step-label">${stepFinalLabel}</span>
         </div>
       </div>
@@ -1680,8 +1791,8 @@ async function renderCekHasil(noQuery, preselectedRec = null) {
           ${detailHtml}
           ${rec.catatan ? `<div class="alert alert-info" style="margin-top:10px;"><strong>Catatan Penguji Tahap I:</strong> ${escapeHtml(rec.catatan)}</div>` : ''}
           ${rec.catatanTahap2 ? `<div class="alert alert-info" style="margin-top:8px;"><strong>Catatan Penguji Tahap II:</strong> ${escapeHtml(rec.catatanTahap2)}</div>` : ''}
-          ${adminPrintBarHtml}
-          ${adminEditBarHtml}
+          ${riwayatUjianHtml(rec)}
+          ${adminActionBarHtml}
         </div>
       </div>
     </div>
@@ -1748,11 +1859,33 @@ function renderAdminHistoryMatches(query, matches) {
 }
 
 // -------------------- TAB 3: PENGUJI --------------------
+let approvalObserver = null;
 function setFloatingLiveBarVisible(visible) {
   const bar = document.getElementById('floatingLiveBar');
   const shouldShow = Boolean(bar && visible && activeRecordNo);
-  if (bar) bar.classList.toggle('open', shouldShow);
+  if (bar) {
+    bar.classList.toggle('open', shouldShow);
+    if (!shouldShow) bar.classList.remove('at-approval');
+  }
   document.body.classList.toggle('has-floating-bar', shouldShow);
+
+  if (approvalObserver) {
+    approvalObserver.disconnect();
+    approvalObserver = null;
+  }
+  if (shouldShow && typeof IntersectionObserver !== 'undefined') {
+    const target = document.getElementById('btnApproveSimpan') || document.getElementById('approvalSectionCard');
+    if (target) {
+      approvalObserver = new IntersectionObserver(
+        (entries) => {
+          const isVisible = entries.some((en) => en.isIntersecting);
+          bar?.classList.toggle('at-approval', isVisible);
+        },
+        { threshold: 0.15 }
+      );
+      approvalObserver.observe(target);
+    }
+  }
 }
 
 function renderAntrean() {
@@ -1955,6 +2088,7 @@ function openLockedResultPopup(rec, justSaved = false, tahap = 1) {
       <div class="locked-summary-row"><span>No. Ujian</span><strong>${escapeHtml(rec.noUjian)}</strong></div>
       <div class="locked-summary-row"><span>Nama Pemohon</span><strong>${escapeHtml(rec.nama)}</strong></div>
       <div class="locked-summary-row"><span>Golongan / Tahap</span><strong>${escapeHtml(info.nama)} • ${isT2 ? 'Tahap II (Ruas Jalan)' : 'Tahap I (Lapangan)'}</strong></div>
+      ${!isT2 && rec.waktuApproveTahap2 ? `<div class="locked-summary-row"><span>Hasil Tahap II</span><strong>${escapeHtml(getTahap2Status(rec) || '-')}${(rec.kesalahanTahap2 || []).length ? ` (${rec.kesalahanTahap2.length} kesalahan)` : ''}</strong></div>` : ''}
       <div class="locked-summary-row"><span>Waktu Approve</span><strong>${escapeHtml(formatDateTimeID(approveIso))}</strong></div>
       <div class="locked-summary-row"><span>Penguji</span><strong>${escapeHtml(pengujiName)}</strong></div>
     `;
@@ -1969,7 +2103,7 @@ function openLockedResultPopup(rec, justSaved = false, tahap = 1) {
 
 /** Pop up tanya. Hasil: true bila tombol utama ditekan; validasi boleh menahan pop up tetap terbuka. */
 let tutupTanya = null;
-function tanya({ ikon = '📝', judul, sub = '', isi = '', tombol = 'Simpan', batal = 'Periksa lagi', validasi = null }) {
+function tanya({ ikon = '📝', judul, sub = '', isi = '', tombol = 'Simpan', batal = 'Periksa lagi', variant = 'primary', validasi = null }) {
   tutupTanya?.(false);
   let popup = document.getElementById('tanyaPopup');
   if (!popup) {
@@ -1981,6 +2115,7 @@ function tanya({ ikon = '📝', judul, sub = '', isi = '', tombol = 'Simpan', ba
     popup.setAttribute('aria-labelledby', 'tanyaJudul');
     document.body.appendChild(popup);
   }
+  const btnCls = variant === 'danger' ? 'btn-danger' : variant === 'success' ? 'btn-success' : 'btn-primary';
   popup.innerHTML = `
     <div class="popup-card locked-popup-card">
       <div class="popup-head locked-popup-head">
@@ -1992,7 +2127,7 @@ function tanya({ ikon = '📝', judul, sub = '', isi = '', tombol = 'Simpan', ba
         ${isi}
         <div class="tanya-aksi">
           <button type="button" class="btn btn-outline" id="btnTanyaBatal">${escapeHtml(batal)}</button>
-          <button type="submit" class="btn btn-primary" id="btnTanyaYa">${escapeHtml(tombol)}</button>
+          <button type="submit" class="btn ${btnCls}" id="btnTanyaYa">${escapeHtml(tombol)}</button>
         </div>
       </form>
     </div>`;
@@ -2020,7 +2155,7 @@ function barisRingkas(label, nilai) {
   return `<div class="locked-summary-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(nilai)}</strong></div>`;
 }
 
-function konfirmasiNilai(rec, tahap, status, kesalahan) {
+function konfirmasiNilai(rec, tahap, status, kesalahan, sekaligus = null) {
   const lama = tahap === 2 ? getTahap2Status(rec) : rec.status;
   const t2 = getHasilTahap2(rec);
   const kelas = status === 'LULUS' ? 'lulus' : status === 'TIDAK LULUS' ? 'tidak' : 'tidak-hadir';
@@ -2028,17 +2163,23 @@ function konfirmasiNilai(rec, tahap, status, kesalahan) {
     judul: lama === 'MENUNGGU' ? 'Simpan nilai ini?' : 'Simpan koreksi ini?',
     sub: isExaminerOnlyMode() ? 'Setelah disimpan, nilai terkunci dan hanya Admin yang bisa mengoreksi.' : '',
     tombol: isExaminerOnlyMode() || status === 'TIDAK HADIR' ? 'Ya, Simpan' : 'Ya, Simpan & Cetak',
+    variant: 'success',
     isi: `
-      <div class="locked-status-pill ${kelas}">${status}${status === 'TIDAK LULUS' ? ` (${kesalahan.length} kesalahan)` : status === 'LULUS' ? ' (tanpa kesalahan)' : ''}</div>
+      <div class="locked-status-stack">
+        <div class="locked-status-pill ${kelas}">${status}${status === 'TIDAK LULUS' ? ` (${kesalahan.length} kesalahan)` : status === 'LULUS' ? ' (tanpa kesalahan)' : ''}${sekaligus ? ' • TAHAP I' : ''}</div>
+        ${sekaligus && status === 'LULUS' ? `<div class="locked-status-pill ${sekaligus.status === 'LULUS' ? 'lulus' : 'tidak'}">${sekaligus.status}${sekaligus.kesalahan.length ? ` (${sekaligus.kesalahan.length} kesalahan)` : ' (tanpa kesalahan)'} • TAHAP II</div>` : ''}
+      </div>
+      ${sekaligus && status !== 'LULUS' ? '<div class="alert alert-warn">Tahap II tidak dicatat karena Tahap I tidak lulus.</div>' : ''}
       <div class="locked-summary-box">
         ${barisRingkas('Nama Pemohon', rec.nama)}
         ${barisRingkas('No. Ujian', rec.noUjian)}
-        ${barisRingkas('Golongan / Tahap', `${getGolonganInfo(rec.golongan).nama} • Tahap ${tahap === 2 ? 'II' : 'I'}`)}
+        ${barisRingkas('Golongan / Tahap', `${getGolonganInfo(rec.golongan).nama} • Tahap ${tahap === 2 ? 'II' : sekaligus && status === 'LULUS' ? 'I & II' : 'I'}`)}
         ${kesalahan.length ? barisRingkas('Kode Kesalahan', kesalahan.join(', ')) : ''}
+        ${sekaligus && status === 'LULUS' && sekaligus.kesalahan.length ? barisRingkas('Kode Tahap II', sekaligus.kesalahan.join(', ')) : ''}
         ${lama !== 'MENUNGGU' ? barisRingkas('Nilai Sebelumnya', lama) : ''}
       </div>
       ${tahap === 1 && rec.status === 'LULUS' && status !== 'LULUS' && t2.status && t2.status !== 'MENUNGGU'
-        ? `<div class="alert alert-warn">Tahap II peserta ini sudah tercatat ${escapeHtml(t2.status)}${t2.no ? ` di No. ${escapeHtml(t2.no)}` : ''}. Periksa juga hasil Tahap II setelah koreksi ini.</div>`
+        ? `<div class="alert alert-warn" style="margin-top:10px;">Tahap II peserta ini sudah tercatat ${escapeHtml(t2.status)}${t2.no ? ` di No. ${escapeHtml(t2.no)}` : ''}. Periksa juga hasil Tahap II setelah koreksi ini.</div>`
         : ''}`
   });
 }
@@ -2111,10 +2252,14 @@ async function ubahDataPeserta(noUjian) {
     batal: 'Tutup',
     isi: `
       <div class="tanya-isian">
-        <label for="ubahNama">Nama Pemohon</label>
-        <input type="text" id="ubahNama" maxlength="120" required value="${escapeHtml(rec.nama)}" autocomplete="off" />
-        <label for="ubahGolongan">Golongan SIM</label>
-        <select id="ubahGolongan" ${kunciGol ? 'disabled' : ''}>${opsi}</select>
+        <div class="form-group">
+          <label for="ubahNama">Nama Pemohon</label>
+          <input type="text" id="ubahNama" maxlength="120" required value="${escapeHtml(rec.nama)}" autocomplete="off" />
+        </div>
+        <div class="form-group">
+          <label for="ubahGolongan">Golongan SIM</label>
+          <select id="ubahGolongan" ${kunciGol ? 'disabled' : ''}>${opsi}</select>
+        </div>
         <small>${kunciGol ? 'Golongan terkunci karena peserta sudah dinilai. ' : ''}Nomor ulang dan Tahap II milik peserta ini ikut diubah. Perubahan tercatat di Log Perubahan.</small>
       </div>`,
     validasi: async (popup) => {
@@ -2138,6 +2283,7 @@ async function batalkanPeserta(noUjian) {
     judul: 'Batalkan pendaftaran ini?',
     tombol: 'Ya, Batalkan',
     batal: 'Jangan',
+    variant: 'danger',
     isi: `
       <div class="locked-summary-box">${barisRingkas('Nama Pemohon', rec.nama)}${barisRingkas('No. Ujian', rec.noUjian)}${barisRingkas('Golongan', getGolonganInfo(rec.golongan).nama)}</div>
       <p class="locked-note-text">Peserta hilang dari antrean dan rekap, dan nomornya bisa dipakai lagi. Barisnya tetap ada di Google Sheets dengan status DIBATALKAN.</p>`,
@@ -2162,6 +2308,20 @@ function getDefaultExaminerForCategory(kategori) {
     return { nama: settings.pengujiR4Default, nrp: settings.pengujiR4Nrp || '' };
   }
   return { nama: settings.pengujiR2Default, nrp: settings.pengujiR2Nrp || '' };
+}
+
+const kodeRuasJalan = (kode) => String(kode).startsWith('RJ-');
+
+/** Tahap II boleh dinilai sekaligus hanya bila belum pernah dinilai dan bukan arsip yang sudah selesai. */
+function bolehNilaiSekaligus(rec) {
+  if (findOutboxEntry(rec.noUjian, 1)?.rec.nilaiTahap2) return true;
+  if (rec.waktuApproveTahap2 || !['', 'MENUNGGU'].includes(rec.statusTahap2 || '') || getLanjutanTahap2(rec)) return false;
+  return rec.status === 'MENUNGGU' || !isPreviousDayRecord(rec) || (rec.kesalahan || []).some(kodeRuasJalan);
+}
+
+/** Lembar Tahap I yang terbuka sedang dipakai untuk menilai Tahap II juga. */
+function sedangNilaiSekaligus() {
+  return activeFormTahap !== 2 && Boolean(document.getElementById('chkRuasJalan')?.checked);
 }
 
 function bukaFormNilai(noUjian, tahap = 1) {
@@ -2206,20 +2366,21 @@ function bukaFormNilai(noUjian, tahap = 1) {
   badge.className = `badge ${rec.kategori === 'R2' ? 'badge-r2' : 'badge-r4'}`;
 
   document.getElementById('nilaiPesertaHeader').innerHTML = `
-    <strong>Peserta:</strong> ${escapeHtml(rec.nama)} &nbsp;|&nbsp;
-    <strong>No. Ujian:</strong> ${escapeHtml(rec.noUjian)} &nbsp;|&nbsp;
-    <strong>Golongan:</strong> ${escapeHtml(info.nama)} (${escapeHtml(info.deskripsi)}) &nbsp;|&nbsp;
-    <strong>${isT2 ? 'Ujian' : 'Tahap'}:</strong> ${escapeHtml(isT2 ? 'Tahap II · Ruas Jalan Tertentu (✓ Lulus Tahap I)' : rec.permohonan)}
+    <div class="peserta-summary-item"><span>Nama Pemohon</span><strong>${escapeHtml(rec.nama)}</strong></div>
+    <div class="peserta-summary-item"><span>No. Ujian</span><strong>${escapeHtml(rec.noUjian)}</strong></div>
+    <div class="peserta-summary-item"><span>Golongan SIM</span><strong>${escapeHtml(info.nama)} (${escapeHtml(rec.kategori)})</strong></div>
+    <div class="peserta-summary-item"><span>${isT2 ? 'Ujian' : 'Jenis / Tahap'}</span><strong>${escapeHtml(isT2 ? 'Tahap II · Ruas Jalan' : rec.permohonan)}</strong></div>
+    ${effStatus === 'MENUNGGU' && rec.peringatanUlang ? `<div class="peserta-summary-warn"><div class="peringatan-ulang" style="margin-top:0;">⚠️ ${escapeHtml(teksPeringatanUlang(rec.peringatanUlang))} Periksa berkas peserta sebelum menilai.</div></div>` : ''}
   `;
 
-  if (effStatus === 'MENUNGGU' && rec.peringatanUlang) {
-    document.getElementById('nilaiPesertaHeader').innerHTML += `<div class="peringatan-ulang">⚠️ ${escapeHtml(teksPeringatanUlang(rec.peringatanUlang))} Periksa berkas peserta sebelum menilai.</div>`;
-  }
-
   const ruasRow = document.getElementById('ruasJalanToggleRow');
-  if (ruasRow) ruasRow.style.display = isT2 ? 'none' : 'flex';
+  const bisaSekaligus = !isT2 && bolehNilaiSekaligus(rec);
+  const tertunda = !isT2 ? findOutboxEntry(rec.noUjian, 1)?.rec.nilaiTahap2 : null;
+  const kodeAwal = [...(rec.kesalahan || []), ...(tertunda ? tertunda.kesalahan : [])];
+  const sekaligusAwal = bisaSekaligus && (Boolean(tertunda) || kodeAwal.some(kodeRuasJalan));
+  if (ruasRow) ruasRow.style.display = bisaSekaligus ? 'flex' : 'none';
 
-  document.getElementById('chkRuasJalan').checked = isT2 ? false : !!rec.sertakanRuasJalan;
+  document.getElementById('chkRuasJalan').checked = sekaligusAwal;
   const chkAbsent = document.getElementById('chkTidakHadir');
   if (chkAbsent) chkAbsent.checked = effStatus === 'TIDAK HADIR';
 
@@ -2243,7 +2404,7 @@ function bukaFormNilai(noUjian, tahap = 1) {
   let draf = effStatus === 'MENUNGGU' ? bacaDraf()[`${rec.noUjian.toUpperCase()}|${isT2 ? 2 : 1}`] : null;
   if (draf && draf.daftar !== rec.waktuDaftar) draf = null;
   if (draf) {
-    document.getElementById('chkRuasJalan').checked = !isT2 && draf.ruas;
+    document.getElementById('chkRuasJalan').checked = bisaSekaligus && draf.ruas;
     if (chkAbsent) chkAbsent.checked = draf.absen;
     document.getElementById('nilaiCatatan').value = draf.catatan;
     if (draf.kode.length || draf.absen || draf.catatan) showToast('Isian terakhir peserta ini dipulihkan. Periksa kembali sebelum menyimpan.');
@@ -2251,7 +2412,7 @@ function bukaFormNilai(noUjian, tahap = 1) {
   if (isT2) {
     renderRubrikSections(RUBRIK_KESALAHAN.RUAS_JALAN || [], draf ? draf.kode : rec.kesalahanTahap2 || []);
   } else {
-    renderRubrikChecklist(rec.golongan, draf ? draf.ruas : !!rec.sertakanRuasJalan, draf ? draf.kode : rec.kesalahan || []);
+    renderRubrikChecklist(rec.golongan, draf ? bisaSekaligus && draf.ruas : sekaligusAwal, draf ? draf.kode : kodeAwal);
   }
   applyAbsentToggleUI();
   setFloatingLiveBarVisible(true);
@@ -2297,7 +2458,7 @@ function applyAbsentToggleUI() {
     rubrik.style.pointerEvents = isAbsent ? 'none' : 'auto';
   }
   if (saveBtn && !isExaminerOnlyMode()) {
-    saveBtn.textContent = isAbsent ? '✅ Approve & Simpan Hasil' : '✅ Approve, Simpan & Cetak A5';
+    saveBtn.textContent = isAbsent ? 'Approve & Simpan Hasil' : 'Approve, Simpan & Cetak A5';
   }
   updateLiveStatusBanner();
 }
@@ -2397,6 +2558,28 @@ function updateLiveStatusBanner() {
     return;
   }
 
+  const ruasEl = document.querySelector('#rubrikContainer .chk-kesalahan[value^="RJ-"]')?.closest('.rubrik-section');
+  if (sedangNilaiSekaligus()) {
+    const salah1 = checked.filter((k) => !kodeRuasJalan(k));
+    const salah2 = checked.filter(kodeRuasJalan);
+    if (ruasEl) ruasEl.style.opacity = salah1.length ? '0.45' : '1';
+    const teks = (n) => (n ? `TIDAK LULUS (${n} kesalahan)` : 'LULUS');
+    box.className = `live-status-box ${checked.length ? 'tidak' : 'lulus'}`;
+    txt.textContent = salah1.length
+      ? `❌ Tahap I TIDAK LULUS — ${salah1.length} Kesalahan`
+      : `${salah2.length ? '❌' : '✅'} Tahap I LULUS • Tahap II ${teks(salah2.length)}`;
+    det.textContent = salah1.length
+      ? `Kode: ${salah1.join(', ')} • Tahap II tidak dicatat karena Tahap I tidak lulus.`
+      : salah2.length
+      ? `Kode Tahap II: ${salah2.join(', ')}`
+      : 'Kedua tahap dicatat terpisah, dan kedua lembar A5 bisa dicetak.';
+    if (floatPill) {
+      floatPill.className = `floating-live-pill ${checked.length ? 'tidak' : 'lulus'}`;
+      floatPill.textContent = salah1.length ? `❌ Tahap I TIDAK LULUS • ${salah1.length} Salah` : `${salah2.length ? '❌' : '✅'} T1 LULUS • T2 ${teks(salah2.length)}`;
+    }
+    return;
+  }
+
   if (checked.length === 0) {
     box.className = 'live-status-box lulus';
     txt.textContent = '✅ LULUS — 0 Kesalahan';
@@ -2430,7 +2613,7 @@ async function pushAssessment(rec, tahap, preparePrint, base) {
 const OFFLINE_SAVED_MSG = 'Sinyal putus: nilai disimpan di perangkat ini dan akan dikirim otomatis.';
 
 /** Koreksi peserta hari lain: tutup lembar, tampilkan hasil barunya di Cek Hasil, lalu buka cetak A5. */
-function selesaiKoreksiArsip(rec, offline, tahap, printInfo) {
+function selesaiKoreksiArsip(rec, offline, tahap, nilaiPertama, sekaligus = false) {
   document.getElementById('formPenilaianCard').style.display = 'none';
   activeRecordNo = null;
   setFloatingLiveBarVisible(false);
@@ -2440,10 +2623,14 @@ function selesaiKoreksiArsip(rec, offline, tahap, printInfo) {
   switchTab('cek-hasil');
   document.getElementById('cekNoInput').value = rec.noUjian;
   renderCekHasil(rec.noUjian, rec);
-  showToast(offline ? OFFLINE_SAVED_MSG : `Koreksi ${rec.noUjian} tersimpan. Tanggal ujian tidak berubah.`);
+  showToast(offline
+    ? OFFLINE_SAVED_MSG
+    : nilaiPertama
+    ? `Nilai ${rec.noUjian} tersimpan dengan tanggal hari ini.`
+    : `Koreksi ${rec.noUjian} tersimpan. Tanggal ujian tidak berubah.`);
   // Saat offline belum dicetak: server masih bisa menolak koreksinya
   const st = tahap === 2 ? rec.statusTahap2 : rec.status;
-  if (!offline && st !== 'TIDAK HADIR') cetakA5(rec, printInfo || null, tahap);
+  if (!offline && st !== 'TIDAK HADIR') cetakA5(rec, tahap, sekaligus);
 }
 
 /** Admin: sekali approve = simpan lalu buka cetak A5. Penguji: simpan dan kunci saja. */
@@ -2474,11 +2661,16 @@ async function simpanApproval() {
   }
 
   const isAbsent = !!document.getElementById('chkTidakHadir')?.checked;
-  const kesalahan = isAbsent ? [] : getCheckedKesalahan();
+  const centang = isAbsent ? [] : getCheckedKesalahan();
+  const dicentangRuas = !isAbsent && sedangNilaiSekaligus();
+  const kesalahan = dicentangRuas ? centang.filter((k) => !kodeRuasJalan(k)) : centang;
   const status = isAbsent ? 'TIDAK HADIR' : (kesalahan.length === 0 ? 'LULUS' : 'TIDAK LULUS');
+  const kodeT2 = dicentangRuas ? centang.filter(kodeRuasJalan) : [];
+  const pilihanT2 = dicentangRuas ? { status: kodeT2.length ? 'TIDAK LULUS' : 'LULUS', kesalahan: kodeT2 } : null;
+  const nilaiT2 = status === 'LULUS' ? pilihanT2 : null;
   const noUjian = activeRecordNo;
   const isArsip = !isSesiAktif(records[idx]);
-  if (!(await konfirmasiNilai(records[idx], isT2 ? 2 : 1, status, kesalahan))) return;
+  if (!(await konfirmasiNilai(records[idx], isT2 ? 2 : 1, status, kesalahan, pilihanT2))) return;
   // Daftar bisa diperbarui selama pop up terbuka
   idx = records.findIndex((r) => r.noUjian === noUjian);
   if (idx === -1 || activeRecordNo !== noUjian) return;
@@ -2537,16 +2729,14 @@ async function simpanApproval() {
       return;
     }
 
-    if (isArsip) return selesaiKoreksiArsip(updatedT2, pushRes.offline, 2, pushRes.printInfo);
+    if (isArsip) return selesaiKoreksiArsip(updatedT2, pushRes.offline, 2, currentEffStatus === 'MENUNGGU');
     showToast(
       pushRes.offline
         ? OFFLINE_SAVED_MSG
-        : pushRes.printInfo
-        ? `Hasil Tahap II ${updatedT2.noUjian} (${updatedT2.statusTahap2}) tersimpan & siap dicetak di ${pushRes.printInfo.sheetName}!`
         : `Hasil Tahap II ${updatedT2.noUjian} (${updatedT2.statusTahap2}) telah di-approve & disimpan!`
     );
     if (andPrint && !isAbsent) {
-      cetakA5(updatedT2.noUjian, pushRes && pushRes.printInfo ? pushRes.printInfo : null, 2);
+      cetakA5(updatedT2.noUjian, 2);
     }
     return;
   }
@@ -2555,7 +2745,7 @@ async function simpanApproval() {
     ...records[idx],
     kesalahan,
     status,
-    sertakanRuasJalan: isAbsent ? false : document.getElementById('chkRuasJalan').checked,
+    sertakanRuasJalan: false,
     catatan: document.getElementById('nilaiCatatan').value.trim(),
     penguji1Nama: p1Nama,
     penguji1Nrp: p1Nrp,
@@ -2565,8 +2755,22 @@ async function simpanApproval() {
     ttd2: '',
     waktuApprove: nowIso,
     kodeVerifikasi: records[idx].kodeVerifikasi || generateVerifyCode(records[idx].noUjian),
-    statusTahap2: status === 'LULUS' ? (records[idx].statusTahap2 || 'MENUNGGU') : (records[idx].statusTahap2 || '')
+    statusTahap2: status === 'LULUS' ? (records[idx].statusTahap2 || 'MENUNGGU') : (records[idx].statusTahap2 || ''),
+    nilaiTahap2: null
   };
+  // Nilai Tahap II yang masih tertunda di perangkat ikut diganti oleh lembar ini
+  if (nilaiT2 || findOutboxEntry(updated.noUjian, 1)?.rec.nilaiTahap2) {
+    Object.assign(updated, {
+      nilaiTahap2: nilaiT2 ? { kesalahan: nilaiT2.kesalahan } : null,
+      statusTahap2: nilaiT2 ? nilaiT2.status : status === 'LULUS' ? 'MENUNGGU' : '',
+      kesalahanTahap2: nilaiT2 ? nilaiT2.kesalahan : [],
+      catatanTahap2: nilaiT2 ? updated.catatan : '',
+      pengujiTahap2Nama: nilaiT2 ? p1Nama : '',
+      pengujiTahap2Nrp: nilaiT2 ? p1Nrp : '',
+      waktuApproveTahap2: nilaiT2 ? nowIso : '',
+      batasUjianUlangTahap2: ''
+    });
+  }
 
   const base = getAssessmentBase(records[idx], 1);
   const pushRes = await pushAssessment(updated, 1, andPrint && !isAbsent, base);
@@ -2601,69 +2805,47 @@ async function simpanApproval() {
 
   saveLocal();
   renderAll();
+  const ringkas = nilaiT2 ? `Tahap I ${updated.status}, Tahap II ${updated.statusTahap2}` : updated.status;
 
   if (examinerOnly) {
     const formCard = document.getElementById('formPenilaianCard');
     if (formCard) formCard.style.display = 'none';
     activeRecordNo = null;
     setFloatingLiveBarVisible(false);
-    showToast(pushRes.offline ? OFFLINE_SAVED_MSG : `Hasil ${updated.noUjian} (${updated.status}) telah di-approve, disimpan, & terkunci!`);
+    showToast(pushRes.offline ? OFFLINE_SAVED_MSG : `Hasil ${updated.noUjian} (${ringkas}) telah di-approve, disimpan, & terkunci!`);
     openLockedResultPopup(updated, true, 1);
     return;
   }
 
-  if (isArsip) return selesaiKoreksiArsip(updated, pushRes.offline, 1, pushRes.printInfo);
+  if (isArsip) return selesaiKoreksiArsip(updated, pushRes.offline, 1, currentEffStatus === 'MENUNGGU', Boolean(nilaiT2));
   showToast(
     pushRes.offline
       ? OFFLINE_SAVED_MSG
-      : pushRes.printInfo
-      ? `Hasil ${updated.noUjian} (${updated.status}) tersimpan & siap dicetak di sheet ${pushRes.printInfo.sheetName}!`
-      : `Hasil ${updated.noUjian} (${updated.status}) telah di-approve & disimpan!`
+      : `Hasil ${updated.noUjian} (${ringkas}) telah di-approve & disimpan!`
   );
 
   if (andPrint && !isAbsent) {
-    cetakA5(updated.noUjian, pushRes && pushRes.printInfo ? pushRes.printInfo : null, 1);
+    cetakA5(updated.noUjian, 1, Boolean(nilaiT2));
   }
 }
 
 // -------------------- CETAK & PRATINJAU KERTAS A5 (TAHAP I R2/R4 & TAHAP II RUAS JALAN) --------------------
-async function cetakA5(noUjian, preloadedPrintInfo = null, tahap = 1) {
+function cetakA5(noUjian, tahap = 1, duaTahap = false) {
   if (isExaminerOnlyMode()) return;
   const rec = typeof noUjian === 'object' ? noUjian : findRecordByNo(noUjian);
   if (!rec) return;
   const isT2 = Number(tahap) === 2;
   const kat = rec.kategori === 'R4' ? 'R4' : 'R2';
-  const html = buildA5SheetHtml(rec, isT2 ? 2 : 1);
+  const html = duaTahap ? buildA5SheetHtml(rec, 1) + buildA5SheetHtml(rec, 2) : buildA5SheetHtml(rec, isT2 ? 2 : 1);
   document.getElementById('printArea').innerHTML = html;
   document.getElementById('a5PreviewContent').innerHTML = html;
-  document.getElementById('a5ModalTitle').textContent = isT2
+  document.getElementById('a5ModalTitle').textContent = duaTahap
+    ? `📄 Pratinjau A5 • ${kat} Tahap I & II (2 lembar)`
+    : isT2
     ? `📄 Pratinjau A5 • ${kat} Tahap II`
     : `📄 Pratinjau A5 • ${kat} Tahap I`;
 
-  const fallbackLinks = isT2 ? (kat === 'R4' ? GSHEET_PRINT_URLS.T2_R4 : GSHEET_PRINT_URLS.T2_R2) : GSHEET_PRINT_URLS[kat];
-  const pdfBtn = document.getElementById('btnPrintGsheetPdf');
-  const tabBtn = document.getElementById('btnOpenGsheetTab');
-
-  // Tombol GSheet hanya tampil untuk petugas terotentikasi (bukan di mode pemohon)
-  const showGsheetBtns = pengujiUnlocked && activeMode !== 'pemohon';
-  pdfBtn.style.display = showGsheetBtns ? 'inline-flex' : 'none';
-  tabBtn.style.display = showGsheetBtns ? 'inline-flex' : 'none';
-
-  if (showGsheetBtns) {
-    pdfBtn.href = (preloadedPrintInfo && preloadedPrintInfo.pdfPrintUrl) || fallbackLinks.pdfPrintUrl;
-    tabBtn.href = (preloadedPrintInfo && preloadedPrintInfo.sheetTabUrl) || fallbackLinks.sheetTabUrl;
-    tabBtn.textContent = '✏️ Buka Sheet';
-  }
-
   document.getElementById('a5Modal').classList.add('open');
-
-  if (showGsheetBtns && !preloadedPrintInfo && settings.gasUrl && authToken) {
-    const res = await syncPreparePrint(rec.noUjian, kat, isT2 ? 2 : 1);
-    if (res && res.printInfo) {
-      pdfBtn.href = res.printInfo.pdfPrintUrl;
-      tabBtn.href = res.printInfo.sheetTabUrl;
-    }
-  }
 }
 
 // -------------------- WHATSAPP SHARE --------------------
@@ -2717,7 +2899,8 @@ function renderTvBoard() {
   const lampau = pakaiTanggal && tanggal !== getWibDateKeyFromIso();
   const infoEl = document.getElementById('papanInfo');
   if (infoEl && pakaiTanggal) {
-    infoEl.textContent = `${labelTanggalKalender(nilaiTanggal)} • ${semua.length > sorted.length ? `${sorted.length} terbaru dari ${semua.length}` : semua.length} peserta${arsipDimuatAt ? '' : ' (arsip belum termuat)'}`;
+    const jumlahTxt = semua.length > sorted.length ? `${sorted.length} terbaru dari ${semua.length} peserta` : `${semua.length} peserta`;
+    infoEl.textContent = `${jumlahTxt}${arsipDimuatAt ? '' : ' • Arsip belum termuat'}`;
   }
   if (sorted.length === 0) {
     tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#94a3b8; padding:26px;">Belum ada peserta uji praktik ${lampau ? 'pada tanggal ini' : 'hari ini'}.</td></tr>`;
@@ -2917,7 +3100,70 @@ function badgeHasil(status, jumlahSalah) {
   return `<span class="badge badge-${kelas}">${escapeHtml(status)}${status === 'TIDAK LULUS' ? ` (${jumlahSalah})` : ''}</span>`;
 }
 
+/** Nama dan golongan sama terdaftar hari ini dengan nomor asal yang berbeda. */
+function getDaftarGanda() {
+  const hariIni = getWibDateKeyFromIso(new Date(nowMs()).toISOString());
+  const grup = new Map();
+  getSemuaPeserta()
+    .filter((r) => r.waktuDaftar && getWibDateKeyFromIso(r.waktuDaftar) === hariIni)
+    .forEach((r) => {
+      const kunci = `${r.nama.trim().toUpperCase().replace(/\s+/g, ' ')}|${r.golongan}`;
+      grup.set(kunci, [...(grup.get(kunci) || []), r]);
+    });
+  return [...grup.values()].filter((g) => new Set(g.map((r) => nomorAsal(r.noUjian))).size > 1);
+}
+
+/** Terdaftar sebelum hari ini, belum dinilai, dan tidak mendaftar lagi sesudahnya. */
+function getTerlewat() {
+  const hariIni = getWibDateKeyFromIso(new Date(nowMs()).toISOString());
+  const semua = getSemuaPeserta();
+  const kunci = (r) => `${nomorAsal(r.noUjian)}|${r.nama}|${r.golongan}`;
+  const terakhir = new Map();
+  semua.forEach((r) => {
+    if (String(r.waktuDaftar || '') > String(terakhir.get(kunci(r)) || '')) terakhir.set(kunci(r), r.waktuDaftar);
+  });
+  return semua
+    .filter((r) => r.waktuDaftar && getWibDateKeyFromIso(r.waktuDaftar) < hariIni && terakhir.get(kunci(r)) === r.waktuDaftar)
+    .map((r) => ({ r, tahap: r.status === 'MENUNGGU' ? 1 : /tahap ii/i.test(r.permohonan) && getHasilTahap2(r).status === 'MENUNGGU' ? 2 : 0 }))
+    .filter((x) => x.tahap)
+    .sort((x, y) => String(y.r.waktuDaftar).localeCompare(String(x.r.waktuDaftar)));
+}
+
+const MAKS_TERLEWAT = 20;
+function renderPerluDiperiksa() {
+  const card = document.getElementById('cardPeriksa');
+  if (!card || !isAdminOfficerMode()) return;
+  const ganda = getDaftarGanda();
+  const terlewat = getTerlewat();
+  const baris = (r, tombol) => `
+    <div class="periksa-baris">
+      <div><strong>${escapeHtml(r.noUjian)}</strong> ${escapeHtml(r.nama)}
+        <small>${escapeHtml(getGolonganInfo(r.golongan).nama)} • ${escapeHtml(formatDateID(r.waktuDaftar))}</small></div>
+      <div class="btn-group">
+        <button type="button" class="btn btn-outline btn-sm" data-action="cek-hasil" data-tepat="1" data-no="${escapeHtml(r.noUjian)}">👁️ Detail</button>${tombol}
+      </div>
+    </div>`;
+  card.style.display = ganda.length || terlewat.length ? 'block' : 'none';
+  document.getElementById('periksaIsi').innerHTML = `
+    ${ganda.length ? `
+      <h4>Kemungkinan terdaftar dua kali hari ini (${ganda.length} nama)</h4>
+      <p class="card-sub">Nama dan golongannya sama, nomornya berbeda. Cocokkan dengan KTP. Bila orangnya sama, buka Detail lalu Batalkan nomor yang salah.</p>
+      ${ganda.map((g) => `<div class="periksa-grup">${g.map((r) => baris(r, '')).join('')}</div>`).join('')}` : ''}
+    ${terlewat.length ? `
+      <h4>Belum dinilai dari hari sebelumnya (${terlewat.length} peserta)</h4>
+      <p class="card-sub">Isi nilainya, tandai tidak hadir, atau batalkan lewat Detail. Nilai yang diisi dari sini memakai tanggal hari ini.</p>
+      ${terlewat.slice(0, MAKS_TERLEWAT).map(({ r, tahap }) => baris(r, `
+        <button type="button" class="btn btn-primary btn-sm" data-action="koreksi-nilai" data-tahap="${tahap}" data-no="${escapeHtml(r.noUjian)}">✏️ Isi Nilai</button>`)).join('')}
+      ${terlewat.length > MAKS_TERLEWAT ? `<p class="card-sub">${terlewat.length - MAKS_TERLEWAT} peserta lain tampil setelah daftar di atas selesai.</p>` : ''}` : ''}`;
+  const ringkas = document.getElementById('periksaRingkas');
+  if (ringkas) {
+    ringkas.style.display = ganda.length ? 'flex' : 'none';
+    ringkas.querySelector('span').textContent = `⚠️ ${ganda.length} nama kemungkinan terdaftar dua kali hari ini.`;
+  }
+}
+
 function renderRekap() {
+  renderPerluDiperiksa();
   const examinerOnly = isExaminerOnlyMode();
   const rekapSource = examinerOnly && activeKategoriFilter !== 'ALL'
     ? records.filter((r) => r.kategori === activeKategoriFilter)
@@ -2952,18 +3198,23 @@ function renderRekap() {
   const top = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 6);
   const topBox = document.getElementById('topMistakesList');
   if (top.length === 0) {
-    topBox.innerHTML = `<p style="color:var(--muted); font-size:0.88rem;">Belum ada catatan kesalahan yang terekam.</p>`;
+    topBox.innerHTML = `<p style="color:var(--muted); font-size:0.86rem;">Belum ada catatan kesalahan yang terekam.</p>`;
   } else {
+    const maxCount = top[0][1] || 1;
     topBox.innerHTML = top
       .map(([kode, count]) => {
         const obj = findKesalahanByKode(kode);
+        const pct = Math.max(8, Math.round((count / maxCount) * 100));
         return `
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; padding:8px 0; border-bottom:1px solid #f1f5f9;">
-            <div style="font-size:0.84rem;">
-              <span class="rubrik-code" style="background:var(--red); color:#fff;">${escapeHtml(kode)}</span>
-              ${escapeHtml(obj ? obj.teks : kode)}
+          <div class="mistake-row">
+            <div class="mistake-top">
+              <div>
+                <span class="rubrik-code" style="background:var(--red); color:#fff;">${escapeHtml(kode)}</span>
+                ${escapeHtml(obj ? obj.teks : kode)}
+              </div>
+              <span class="mistake-count">${count}×</span>
             </div>
-            <strong style="color:var(--red); white-space:nowrap;">${count}x</strong>
+            <div class="mistake-bar-track" aria-hidden="true"><div class="mistake-bar-fill" style="width:${pct}%;"></div></div>
           </div>`;
       })
       .join('');
@@ -3148,7 +3399,12 @@ document.addEventListener('click', (e) => {
   const action = btn.dataset.action;
   const no = btn.dataset.no || '';
 
-  if (action === 'pick-golongan') {
+  if (action === 'sinkron-ulang') {
+    syncPullAll(false);
+  } else if (action === 'buka-periksa') {
+    switchTab('rekap');
+    document.getElementById('cardPeriksa')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } else if (action === 'pick-golongan') {
     const kode = btn.dataset.kode || 'C';
     const sel = document.getElementById('regGolongan');
     if (sel) sel.value = kode;
@@ -3159,7 +3415,7 @@ document.addEventListener('click', (e) => {
     syncPermohonanPickerUI(val);
     closePermohonanMenu();
   } else if (action === 'cek-hasil') {
-    openCekHasil(no);
+    openCekHasil(no, btn.dataset.tepat === '1');
   } else if (action === 'cek-hasil-history') {
     const rec = findRecordByNo(no);
     if (rec) {
@@ -3180,8 +3436,8 @@ document.addEventListener('click', (e) => {
     const rec = findRecordByNo(no);
     if (rec) openLockedResultPopup(rec, false, 2);
   } else if (action === 'cetak-a5') {
-    const tahap = Number(btn.dataset.tahap) === 2 ? 2 : 1;
-    cetakA5(no, null, tahap);
+    if (btn.dataset.tahap === 'semua') cetakA5(no, 1, true);
+    else cetakA5(no, Number(btn.dataset.tahap) === 2 ? 2 : 1);
   } else if (action === 'koreksi-nilai') {
     koreksiNilai(no, Number(btn.dataset.tahap) === 2 ? 2 : 1);
   } else if (action === 'ubah-data') {
@@ -3194,7 +3450,7 @@ document.addEventListener('click', (e) => {
     inp?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     inp?.focus({ preventScroll: true });
   } else if (action === 'outbox-send') {
-    if (!authToken) document.getElementById('pengujiPopup')?.classList.add('open');
+    if (!authToken) setLoginPopupOpen(true);
     else flushOutbox();
   } else if (action === 'outbox-discard') {
     if (confirm('Hapus nilai ini dari antrean? Nilai yang tercatat di Google Sheets akan dipakai.')) {
@@ -3204,7 +3460,7 @@ document.addEventListener('click', (e) => {
   } else if (action === 'share-wa') {
     shareWhatsApp(no);
   } else if (action === 'open-login-popup') {
-    document.getElementById('pengujiPopup')?.classList.add('open');
+    setLoginPopupOpen(true);
   } else if (action === 'use-suggested-no') {
     const inp = document.getElementById('regNoUjian');
     if (inp) {
@@ -3253,24 +3509,28 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Pop-up Penguji PIN submit (Server-side Auth)
+  document.getElementById('popupPinInput')?.addEventListener('input', () => showPinError('popupPinError', ''));
+  document.getElementById('pinInput')?.addEventListener('input', () => showPinError('inlinePinError', ''));
   document.getElementById('formPopupPinPenguji')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const inp = document.getElementById('popupPinInput');
     const btn = e.target.querySelector('button[type="submit"]');
     const pin = inp.value.trim();
     if (!pin) return;
+    showPinError('popupPinError', '');
     if (btn) { btn.disabled = true; btn.textContent = 'Memverifikasi PIN...'; }
     const res = await loginWithPin(pin);
-    if (btn) { btn.disabled = false; btn.textContent = IS_ADMIN_APP ? '🗂️ Buka SIMPRO Admin' : '👮 Buka Penilaian Penguji'; }
+    if (btn) { btn.disabled = false; btn.textContent = IS_ADMIN_APP ? 'Buka SIMPRO Admin' : 'Buka Penilaian Penguji'; }
     if (res.ok) {
       inp.value = '';
       showToast(IS_ADMIN_APP ? 'SIMPRO Admin terbuka.' : 'Mode Penilaian Penguji aktif.');
     } else {
-      showToast(res.error || 'PIN salah!');
+      showPinError('popupPinError', res.error || 'PIN tidak sesuai. Periksa kembali.');
+      inp.select();
     }
   });
   document.getElementById('btnClosePengujiPopup')?.addEventListener('click', () => {
-    document.getElementById('pengujiPopup').classList.remove('open');
+    setLoginPopupOpen(false);
     switchTab('pemohon');
   });
 
@@ -3353,14 +3613,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const btn = e.target.querySelector('button[type="submit"]');
     const pin = inp.value.trim();
     if (!pin) return;
+    showPinError('inlinePinError', '');
     if (btn) { btn.disabled = true; btn.textContent = 'Memverifikasi PIN...'; }
     const res = await loginWithPin(pin);
-    if (btn) { btn.disabled = false; btn.textContent = 'Masuk Penilaian Penguji'; }
+    if (btn) { btn.disabled = false; btn.textContent = IS_ADMIN_APP ? 'Buka SIMPRO Admin' : 'Masuk Penilaian Penguji'; }
     if (res.ok) {
       inp.value = '';
       showToast(IS_ADMIN_APP ? 'SIMPRO Admin terbuka.' : 'Mode Penilaian Penguji aktif.');
     } else {
-      showToast(res.error || 'PIN salah!');
+      showPinError('inlinePinError', res.error || 'PIN tidak sesuai. Periksa kembali.');
+      inp.select();
     }
   });
 
@@ -3376,9 +3638,12 @@ document.addEventListener('DOMContentLoaded', () => {
       (r) =>
         (activeKategoriFilter === 'ALL' || r.kategori === activeKategoriFilter) &&
         (activePengujiTahap !== 2 || (r.status === 'LULUS' && !getLanjutanTahap2(r))) &&
-        (r.noUjian.toUpperCase() === q || r.nama.toUpperCase().includes(q))
+        (r.noUjian.toUpperCase() === q || nomorAsal(r.noUjian) === q || r.nama.toUpperCase().includes(q))
     );
-    const found = cocok.find((r) => r.noUjian.toUpperCase() === q) || (cocok.length === 1 ? cocok[0] : null);
+    // Nomor asli membuka ujian ulang yang masih menunggu lebih dulu
+    const satuNomor = cocok.filter((r) => nomorAsal(r.noUjian) === q);
+    const found = satuNomor.find((r) => (activePengujiTahap === 2 ? getTahap2Status(r) : r.status) === 'MENUNGGU') ||
+      cocok.find((r) => r.noUjian.toUpperCase() === q) || (cocok.length === 1 ? cocok[0] : null);
     if (found) bukaFormNilai(found.noUjian, activePengujiTahap);
     else if (cocok.length) showToast(`Ada ${cocok.length} peserta bernama "${q}". Pilih langsung dari daftar antrean.`);
     else showToast(`Peserta "${q}" tidak ditemukan.`);
@@ -3417,14 +3682,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.addEventListener('online', flushOutbox);
 
-  setInterval(() => {
+  const perbaruiBerkala = () => {
     if (!pengujiUnlocked || !authToken) return;
     if (loadOutbox().length) flushOutbox();
+    // Layar yang tidak dilihat tidak perlu bertanya ke server
+    if (document.hidden) return;
     const tvActive = document.getElementById('tab-monitor')?.classList.contains('active');
     const pengujiActive = document.getElementById('tab-penguji')?.classList.contains('active') && !activeRecordNo;
     if ((tvActive || pengujiActive) && settings.gasUrl) syncPullAll(true);
     if (tvActive && isAdminOfficerMode()) muatArsip(10 * 60 * 1000);
-  }, 15000);
+  };
+  setInterval(perbaruiBerkala, 15000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    perbaruiBerkala();
+    pantauCekHasil();
+  });
+  setInterval(pantauCekHasil, 15000);
 
   document.getElementById('btnFullscreenTv')?.addEventListener('click', () => {
     const board = document.querySelector('.tv-board');
@@ -3604,7 +3878,7 @@ document.addEventListener('DOMContentLoaded', () => {
       reloadTimer = setInterval(reloadWhenIdle, 5000);
       reloadWhenIdle();
     });
-    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=46';
+    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=50';
     navigator.serviceWorker.register(swUrl).catch(() => {});
   }
 

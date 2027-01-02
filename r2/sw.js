@@ -1,13 +1,13 @@
-const CACHE_NAME = 'simpro-r2-bwi-v46';
+const CACHE_NAME = 'simpro-r2-bwi-v50';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  '../styles.css?v=46',
-  '../rubrik.js?v=46',
-  '../qr.js?v=46',
-  '../a5.js?v=46',
-  '../app.js?v=46',
+  '../styles.css?v=50',
+  '../rubrik.js?v=50',
+  '../qr.js?v=50',
+  '../a5.js?v=50',
+  '../app.js?v=50',
   '../icon-r2-192.png?ikon=2',
   '../icon-r2-512.png?ikon=2',
   '../icon-r2-maskable-512.png?ikon=2'

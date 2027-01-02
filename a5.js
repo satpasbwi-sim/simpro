@@ -61,6 +61,13 @@ function getTahap2Status(rec) {
   return rec.statusTahap2 || 'MENUNGGU';
 }
 
+/** Nomor asal tanpa akhiran ujian ulang / Tahap II, sama dengan nomorAsal_ di server. */
+function nomorAsal(no) {
+  let s = String(no || '').trim().toUpperCase();
+  while (/.-(T2(U\d+)?|U\d+)$/.test(s)) s = s.replace(/-(T2(U\d+)?|U\d+)$/, '');
+  return s;
+}
+
 /** Tahap II peserta ini memakai nomor lain (mis. 123-T2). Diisi server; null bila tidak ada. */
 function getLanjutanTahap2(rec) {
   return getTahap2Status(rec) === 'MENUNGGU' && !rec.waktuApproveTahap2 ? rec.lanjutanTahap2 || null : null;
@@ -217,7 +224,7 @@ function buildA5SheetHtml(rec, tahap = 1) {
         </div>
 
         <div class="a5-status-box ${isLulus ? 'lulus' : 'tidak'}">
-          ${isT2 ? `HASIL UJIAN PRAKTIK TAHAP II (RUAS JALAN): ${escapeHtml(effStatus)}` : `HASIL UJIAN PRAKTIK ${isR2 ? 'R2' : 'R4'}: ${escapeHtml(effStatus)}`}
+          ${isT2 ? `HASIL UJIAN PRAKTIK TAHAP&nbsp;II (RUAS JALAN): ${escapeHtml(effStatus).replace(/ /g, '&nbsp;')}` : `HASIL UJIAN PRAKTIK ${isR2 ? 'R2' : 'R4'}: ${escapeHtml(effStatus).replace(/ /g, '&nbsp;')}`}
         </div>
 
         <table class="a5-table">

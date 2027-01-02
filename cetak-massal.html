@@ -8,19 +8,19 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=46" />
+  <link rel="stylesheet" href="./styles.css?v=50" />
   <style>
     .batch-bar {
-      background: linear-gradient(135deg, #081d38, #134074);
+      background: linear-gradient(135deg, #064e3b, #047857);
       color: #fff;
-      padding: 14px 18px;
+      padding: 12px 18px;
       position: sticky;
       top: 0;
       z-index: 50;
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
     }
     .batch-bar-inner {
-      max-width: 900px;
+      max-width: 980px;
       margin: 0 auto;
       display: flex;
       align-items: center;
@@ -29,12 +29,31 @@
       flex-wrap: wrap;
     }
     .batch-controls {
-      max-width: 900px;
-      margin: 14px auto;
+      max-width: 980px;
+      margin: 16px auto;
       padding: 0 14px;
     }
+    .batch-filter-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+      gap: 10px;
+      align-items: end;
+    }
+    @media (max-width: 820px) {
+      .batch-filter-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .batch-filter-grid > :last-child {
+        grid-column: 1 / -1;
+      }
+    }
+    @media (max-width: 520px) {
+      .batch-filter-grid {
+        grid-template-columns: 1fr;
+      }
+    }
     .batch-preview-list {
-      max-width: 900px;
+      max-width: 980px;
       margin: 16px auto 48px;
       padding: 0 14px;
       display: flex;
@@ -54,7 +73,7 @@
     }
   </style>
 </head>
-<body>
+<body class="mode-admin">
   <header class="batch-bar no-print">
     <div class="batch-bar-inner">
       <div style="display:flex; align-items:center; gap:10px;">
@@ -66,15 +85,15 @@
       </div>
       <div class="btn-group">
         <button type="button" class="btn btn-gold" id="btnDoPrintAll">🖨️ Cetak Semua (<span id="lblCount">0</span>)</button>
-        <button type="button" class="btn btn-outline btn-sm" id="btnBatchLock" style="display:none; background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.3);">🔒 Kunci</button>
-        <a class="btn btn-outline btn-sm" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit" style="background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.3); text-decoration:none;">← Google Sheets</a>
+        <button type="button" class="btn btn-outline btn-sm topbar-ghost-btn" id="btnBatchLock" style="display:none;">🔒 Kunci</button>
+        <a class="btn btn-outline btn-sm topbar-ghost-btn" href="https://docs.google.com/spreadsheets/d/13kgN-0Lpx7nFebMnmXuQMTZJ-DLR7xFBedQtUSJsFCE/edit">← Google Sheets</a>
       </div>
     </div>
   </header>
 
   <section class="batch-controls no-print" id="batchMainControls" style="display:none;">
     <div class="card" style="margin-bottom:0;">
-      <div class="grid-4">
+      <div class="batch-filter-grid">
         <div class="form-group" style="margin:0;">
           <label for="fTahap">Tahap Ujian</label>
           <select id="fTahap">
@@ -130,7 +149,7 @@
         <form id="formBatchPin">
           <div class="form-group">
             <label for="batchPinInput">PIN Admin</label>
-            <input type="password" id="batchPinInput" placeholder="PIN Admin" autocomplete="off" required />
+            <input type="password" id="batchPinInput" class="pin-input-field" placeholder="Masukkan PIN Admin" autocomplete="off" required />
           </div>
           <div id="batchLoginErr" class="alert alert-warn" style="display:none; margin-bottom:10px;"></div>
           <button type="submit" class="btn btn-primary btn-block" id="btnBatchLoginSubmit">🔓 Buka Cetak Massal A5</button>
@@ -144,10 +163,10 @@
   <!-- Area Cetak A5 Multi-Halaman -->
   <section id="printArea" aria-label="Area Cetak Massal A5"></section>
 
-  <script src="./qr.js?v=46"></script>
-  <script src="./rubrik.js?v=46"></script>
-  <script src="./a5.js?v=46"></script>
-  <script src="./kalender.js?v=46"></script>
+  <script src="./qr.js?v=50"></script>
+  <script src="./rubrik.js?v=50"></script>
+  <script src="./a5.js?v=50"></script>
+  <script src="./kalender.js?v=50"></script>
   <script>
     const GAS_URL = 'https://script.google.com/macros/s/AKfycbx1VIrTmG13f1SU8WO-uI4Dk5sPZ1xj6YdYzRE_aCsD3gilm4JrumzeIPuxY4mtyysWVA/exec';
     const AUTH_TOKEN_KEY = 'simpro_session_token_v2_admin';
