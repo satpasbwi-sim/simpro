@@ -977,7 +977,7 @@ function applyModeAndPopups() {
 
     if (isR2 || isR4) {
       document.body.classList.add('mode-examiner');
-      ['pengujiHeaderActions', 'syncStatusPill', 'btnTopQrPemohon', 'btnTopLock', 'btnClosePengujiPopup', 'cardBatchPrint', 'cardQuickLinks', 'cardSettings', 'rekapTableTitle', 'btnExportCsv', 'btnApproveCetak', 'a5Modal'].forEach((id) => {
+      ['pengujiHeaderActions', 'syncStatusPill', 'btnTopQrPemohon', 'btnTopLock', 'btnClosePengujiPopup', 'cardBatchPrint', 'cardQuickLinks', 'cardSettings', 'rekapTableTitle', 'btnExportCsv', 'a5Modal'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
       });
@@ -1750,7 +1750,7 @@ function renderAdminHistoryMatches(query, matches) {
 // -------------------- TAB 3: PENGUJI --------------------
 function setFloatingLiveBarVisible(visible) {
   const bar = document.getElementById('floatingLiveBar');
-  const shouldShow = Boolean(visible && activeRecordNo);
+  const shouldShow = Boolean(bar && visible && activeRecordNo);
   if (bar) bar.classList.toggle('open', shouldShow);
   document.body.classList.toggle('has-floating-bar', shouldShow);
 }
@@ -2027,7 +2027,7 @@ function konfirmasiNilai(rec, tahap, status, kesalahan) {
   return tanya({
     judul: lama === 'MENUNGGU' ? 'Simpan nilai ini?' : 'Simpan koreksi ini?',
     sub: isExaminerOnlyMode() ? 'Setelah disimpan, nilai terkunci dan hanya Admin yang bisa mengoreksi.' : '',
-    tombol: 'Ya, Simpan',
+    tombol: isExaminerOnlyMode() || status === 'TIDAK HADIR' ? 'Ya, Simpan' : 'Ya, Simpan & Cetak',
     isi: `
       <div class="locked-status-pill ${kelas}">${status}${status === 'TIDAK LULUS' ? ` (${kesalahan.length} kesalahan)` : status === 'LULUS' ? ' (tanpa kesalahan)' : ''}</div>
       <div class="locked-summary-box">
@@ -2291,13 +2291,13 @@ function simpanDraf() {
 function applyAbsentToggleUI() {
   const isAbsent = !!document.getElementById('chkTidakHadir')?.checked;
   const rubrik = document.getElementById('rubrikContainer');
-  const printBtn = document.getElementById('btnApproveCetak');
+  const saveBtn = document.getElementById('btnApproveSimpan');
   if (rubrik) {
     rubrik.style.opacity = isAbsent ? '0.4' : '1';
     rubrik.style.pointerEvents = isAbsent ? 'none' : 'auto';
   }
-  if (printBtn) {
-    printBtn.style.display = (isAbsent || isExaminerOnlyMode()) ? 'none' : 'inline-flex';
+  if (saveBtn && !isExaminerOnlyMode()) {
+    saveBtn.textContent = isAbsent ? '✅ Approve & Simpan Hasil' : '✅ Approve, Simpan & Cetak A5';
   }
   updateLiveStatusBanner();
 }
@@ -2429,8 +2429,8 @@ async function pushAssessment(rec, tahap, preparePrint, base) {
 
 const OFFLINE_SAVED_MSG = 'Sinyal putus: nilai disimpan di perangkat ini dan akan dikirim otomatis.';
 
-/** Koreksi peserta hari lain: tutup lembar, lalu tampilkan hasil barunya di Cek Hasil. */
-function selesaiKoreksiArsip(rec, offline) {
+/** Koreksi peserta hari lain: tutup lembar, tampilkan hasil barunya di Cek Hasil, lalu buka cetak A5. */
+function selesaiKoreksiArsip(rec, offline, tahap, printInfo) {
   document.getElementById('formPenilaianCard').style.display = 'none';
   activeRecordNo = null;
   setFloatingLiveBarVisible(false);
@@ -2441,9 +2441,13 @@ function selesaiKoreksiArsip(rec, offline) {
   document.getElementById('cekNoInput').value = rec.noUjian;
   renderCekHasil(rec.noUjian, rec);
   showToast(offline ? OFFLINE_SAVED_MSG : `Koreksi ${rec.noUjian} tersimpan. Tanggal ujian tidak berubah.`);
+  // Saat offline belum dicetak: server masih bisa menolak koreksinya
+  const st = tahap === 2 ? rec.statusTahap2 : rec.status;
+  if (!offline && st !== 'TIDAK HADIR') cetakA5(rec, printInfo || null, tahap);
 }
 
-async function simpanApproval(andPrint = false) {
+/** Admin: sekali approve = simpan lalu buka cetak A5. Penguji: simpan dan kunci saja. */
+async function simpanApproval() {
   if (!activeRecordNo) return;
   let idx = records.findIndex((r) => r.noUjian === activeRecordNo);
   if (idx === -1) return;
@@ -2459,9 +2463,7 @@ async function simpanApproval(andPrint = false) {
     openLockedResultPopup(records[idx], false, isT2 ? 2 : 1);
     return;
   }
-  if (examinerOnly) {
-    andPrint = false;
-  }
+  const andPrint = !examinerOnly;
 
   const p1Nama = document.getElementById('penguji1Nama').value.trim();
   const p1Nrp = document.getElementById('penguji1Nrp').value.trim();
@@ -2483,9 +2485,7 @@ async function simpanApproval(andPrint = false) {
   const nowIso = new Date(nowMs()).toISOString();
 
   const btnSave = document.getElementById('btnApproveSimpan');
-  const btnPrint = document.getElementById('btnApproveCetak');
   if (btnSave) btnSave.disabled = true;
-  if (btnPrint) btnPrint.disabled = true;
 
   if (isT2) {
     const updatedT2 = {
@@ -2505,7 +2505,6 @@ async function simpanApproval(andPrint = false) {
       ? { ok: false, offline: true }
       : await pushAssessment(updatedT2, 2, andPrint && !isAbsent, base);
     if (btnSave) btnSave.disabled = false;
-    if (btnPrint) btnPrint.disabled = false;
 
     if (!pushRes || (!pushRes.ok && !pushRes.offline)) {
       if (!pushRes?.authError) {
@@ -2538,7 +2537,7 @@ async function simpanApproval(andPrint = false) {
       return;
     }
 
-    if (isArsip) return selesaiKoreksiArsip(updatedT2, pushRes.offline);
+    if (isArsip) return selesaiKoreksiArsip(updatedT2, pushRes.offline, 2, pushRes.printInfo);
     showToast(
       pushRes.offline
         ? OFFLINE_SAVED_MSG
@@ -2573,7 +2572,6 @@ async function simpanApproval(andPrint = false) {
   const pushRes = await pushAssessment(updated, 1, andPrint && !isAbsent, base);
 
   if (btnSave) btnSave.disabled = false;
-  if (btnPrint) btnPrint.disabled = false;
 
   if (!pushRes || (!pushRes.ok && !pushRes.offline)) {
     if (!pushRes?.authError) {
@@ -2614,7 +2612,7 @@ async function simpanApproval(andPrint = false) {
     return;
   }
 
-  if (isArsip) return selesaiKoreksiArsip(updated, pushRes.offline);
+  if (isArsip) return selesaiKoreksiArsip(updated, pushRes.offline, 1, pushRes.printInfo);
   showToast(
     pushRes.offline
       ? OFFLINE_SAVED_MSG
@@ -2631,7 +2629,7 @@ async function simpanApproval(andPrint = false) {
 // -------------------- CETAK & PRATINJAU KERTAS A5 (TAHAP I R2/R4 & TAHAP II RUAS JALAN) --------------------
 async function cetakA5(noUjian, preloadedPrintInfo = null, tahap = 1) {
   if (isExaminerOnlyMode()) return;
-  const rec = findRecordByNo(noUjian);
+  const rec = typeof noUjian === 'object' ? noUjian : findRecordByNo(noUjian);
   if (!rec) return;
   const isT2 = Number(tahap) === 2;
   const kat = rec.kategori === 'R4' ? 'R4' : 'R2';
@@ -3396,8 +3394,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('chkTidakHadir')?.addEventListener('change', applyAbsentToggleUI);
 
-  document.getElementById('btnApproveSimpan')?.addEventListener('click', () => simpanApproval(false));
-  document.getElementById('btnApproveCetak')?.addEventListener('click', () => simpanApproval(true));
+  document.getElementById('btnApproveSimpan')?.addEventListener('click', simpanApproval);
   ['change', 'input'].forEach((ev) => document.getElementById('formPenilaianCard')?.addEventListener(ev, simpanDraf));
   document.getElementById('btnBatalNilai')?.addEventListener('click', () => {
     if (activeRecordNo) tulisDraf(activeRecordNo, activeFormTahap, null);
@@ -3607,7 +3604,7 @@ document.addEventListener('DOMContentLoaded', () => {
       reloadTimer = setInterval(reloadWhenIdle, 5000);
       reloadWhenIdle();
     });
-    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=43';
+    const swUrl = (window.APP_PRESET && window.APP_PRESET.swUrl) || './sw.js?v=44';
     navigator.serviceWorker.register(swUrl).catch(() => {});
   }
 

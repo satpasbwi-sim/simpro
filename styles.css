@@ -700,7 +700,6 @@ select.select-compact optgroup {
 }
 
 /* Pastikan seluruh elemen cetak A5 tidak pernah tampil pada mode SIMPRO R2 & R4 */
-body.mode-examiner #btnApproveCetak,
 body.mode-examiner #a5Modal {
   display: none !important;
 }
@@ -748,6 +747,10 @@ body.mode-examiner .form-nilai-actions .btn {
     min-height: 44px;
     padding: 10px 10px;
     font-size: 0.82rem;
+  }
+
+  body.mode-admin #btnApproveSimpan {
+    flex-basis: 100%;
   }
 
   body.mode-examiner .form-nilai-actions {
